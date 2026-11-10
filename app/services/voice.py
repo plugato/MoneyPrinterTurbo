@@ -1965,6 +1965,62 @@ def azure_tts_v2(
     return None
 
 
+def _normalized_words(value: str) -> list:
+    import unicodedata
+
+    value = unicodedata.normalize("NFKD", str(value).lower())
+    value = "".join(c for c in value if not unicodedata.combining(c))
+    return re.findall(r"[a-z0-9]+", value)
+
+
+def _gemini_tts_audio_problem(client, segment, text: str, style_prompt: str) -> str:
+    """Transcreve o início do áudio e diz o que está errado ("" se estiver ok).
+
+    Detecta a instrução de estilo lida em voz alta e áudio que não começa pelo
+    roteiro. Se a verificação não puder rodar (erro/503), aceita o áudio.
+    """
+    import io
+    from google.genai import types
+
+    buf = io.BytesIO()
+    segment[:15000].export(buf, format="mp3")
+    models = [
+        config.app.get("gemini_tts_check_model")
+        or config.app.get("gemini_model_name")
+        or "gemini-3.5-flash-lite",
+        "gemini-3.6-flash",
+    ]
+    heard = None
+    for model in dict.fromkeys(models):
+        try:
+            response = client.models.generate_content(
+                model=model,
+                contents=[
+                    types.Part.from_bytes(data=buf.getvalue(), mime_type="audio/mpeg"),
+                    "Transcreva literalmente, palavra por palavra, o que é falado "
+                    "neste áudio. Responda só com a transcrição.",
+                ],
+            )
+            heard = _normalized_words(response.text or "")
+            break
+        except Exception as e:
+            logger.warning(f"Gemini TTS audio check failed with {model}: {e}")
+    if not heard:
+        return ""
+
+    def grams(words, n=4):
+        return {tuple(words[i : i + n]) for i in range(len(words) - n + 1)}
+
+    script = _normalized_words(text)
+    if (grams(heard) & grams(_normalized_words(style_prompt))) - grams(script):
+        return "instruction read aloud"
+    first = heard[:10]
+    expected = set(script[:25])
+    if len(first) >= 5 and sum(w in expected for w in first) / len(first) < 0.5:
+        return "audio does not start with the script"
+    return ""
+
+
 def gemini_tts(
     text: str,
     voice_name: str,
@@ -2007,7 +2063,22 @@ def gemini_tts(
         style_prompt = str(config.app.get("gemini_tts_style_prompt") or "").strip()
         tts_contents = f"{style_prompt}\n\n{text}" if style_prompt else text
 
-        logger.info(f"start, voice name: {voice_name}, model: {model_name}, try: 1")
+        # Cota grátis é por modelo (10/dia): em 429 tenta o próximo da lista.
+        fallback_models = [model_name] + [
+            m
+            for m in (
+                config.app.get("gemini_tts_fallback_models")
+                or [
+                    "gemini-3.1-flash-tts-preview",
+                    "gemini-3.8-flash-tts",
+                    "gemini-2.5-flash-preview-tts",
+                ]
+            )
+            if m != model_name
+        ]
+        # Com instrução de estilo o modelo às vezes lê a instrução em voz alta;
+        # cada áudio é conferido e refeito até este número de tentativas.
+        max_attempts = int(config.app.get("gemini_tts_max_attempts", 3)) if style_prompt else 1
 
         generation_config = types.GenerateContentConfig(
             response_modalities=["AUDIO"],
@@ -2020,58 +2091,84 @@ def gemini_tts(
             ),
         )
 
+        audio_segment = None
+        model_index = 0
+        attempt = 0
         # google-genai 使用统一 Client 调用文本和 TTS 模型。上下文管理器确保
         # 请求结束后释放 HTTP 连接，同时保留原有 PCM 转码和字幕时间轴逻辑。
         with genai.Client(api_key=api_key) as client:
-            response = client.models.generate_content(
-                model=model_name,
-                contents=tts_contents,
-                config=generation_config,
-            )
+            while attempt < max_attempts and model_index < len(fallback_models):
+                current_model = fallback_models[model_index]
+                attempt += 1
+                logger.info(
+                    f"start, voice name: {voice_name}, model: {current_model}, try: {attempt}"
+                )
+                try:
+                    response = client.models.generate_content(
+                        model=current_model,
+                        contents=tts_contents,
+                        config=generation_config,
+                    )
+                except Exception as e:
+                    if "RESOURCE_EXHAUSTED" in str(e) or "429" in str(e):
+                        logger.warning(f"Gemini TTS quota exhausted for {current_model}, trying next model")
+                        model_index += 1
+                        attempt -= 1
+                        continue
+                    raise
 
-        # A blocked prompt can have no candidates; a stopped candidate can
-        # have no content or parts. All are empty-audio responses, not decoder
-        # errors. Preserve the provider's reason without logging its text.
-        candidate = response.candidates[0] if response.candidates else None
-        content = getattr(candidate, "content", None)
-        audio_data = None
-        for part in getattr(content, "parts", None) or []:
-            if hasattr(part, 'inline_data') and part.inline_data:
-                audio_data = part.inline_data.data
-                break
-                
-        if not audio_data:
-            feedback = getattr(response, "prompt_feedback", None)
-            logger.error(
-                "No audio data received from Gemini TTS: "
-                "finish_reason={}, prompt_block_reason={}",
-                getattr(candidate, "finish_reason", None),
-                getattr(feedback, "block_reason", None),
-            )
-            return None
-            
-        # 音频数据已经是原始字节，不需要base64解码
-        if isinstance(audio_data, str):
-            # 如果是字符串，则需要base64解码
-            audio_bytes = base64.b64decode(audio_data)
-        else:
-            # 如果已经是字节，直接使用
-            audio_bytes = audio_data
-        
-        # 尝试不同的音频格式 - Gemini可能返回不同的格式
-        audio_segment = None
-        
-        # Gemini返回Linear PCM格式，按照文档参数解析
-        try:
-            audio_segment = AudioSegment.from_file(
-                io.BytesIO(audio_bytes), 
-                format="raw",
-                frame_rate=24000,  # Gemini TTS默认采样率
-                channels=1,        # 单声道
-                sample_width=2     # 16-bit
-            )
-        except Exception as e:
-            logger.error(f"Failed to load PCM audio: {e}")
+                # A blocked prompt can have no candidates; a stopped candidate can
+                # have no content or parts. All are empty-audio responses, not decoder
+                # errors. Preserve the provider's reason without logging its text.
+                candidate = response.candidates[0] if response.candidates else None
+                content = getattr(candidate, "content", None)
+                audio_data = None
+                for part in getattr(content, "parts", None) or []:
+                    if hasattr(part, 'inline_data') and part.inline_data:
+                        audio_data = part.inline_data.data
+                        break
+
+                if not audio_data:
+                    feedback = getattr(response, "prompt_feedback", None)
+                    logger.error(
+                        "No audio data received from Gemini TTS: "
+                        "finish_reason={}, prompt_block_reason={}",
+                        getattr(candidate, "finish_reason", None),
+                        getattr(feedback, "block_reason", None),
+                    )
+                    continue
+
+                audio_bytes = (
+                    base64.b64decode(audio_data) if isinstance(audio_data, str) else audio_data
+                )
+                # Gemini返回Linear PCM格式，按照文档参数解析
+                try:
+                    candidate_segment = AudioSegment.from_file(
+                        io.BytesIO(audio_bytes),
+                        format="raw",
+                        frame_rate=24000,  # Gemini TTS默认采样率
+                        channels=1,        # 单声道
+                        sample_width=2     # 16-bit
+                    )
+                except Exception as e:
+                    logger.error(f"Failed to load PCM audio: {e}")
+                    continue
+
+                audio_segment = candidate_segment
+                if not style_prompt:
+                    break
+                problem = _gemini_tts_audio_problem(
+                    client, candidate_segment, text, style_prompt
+                )
+                if not problem:
+                    break
+                logger.warning(f"Gemini TTS audio rejected ({problem}), regenerating")
+                if attempt >= max_attempts:
+                    logger.error("Gemini TTS: all attempts rejected by the audio check")
+                    return None
+
+        if audio_segment is None:
+            logger.error("Gemini TTS produced no usable audio")
             return None
         
         # API、CLI 或测试可以直接把尚不存在的嵌套目录作为输出位置。这里在
