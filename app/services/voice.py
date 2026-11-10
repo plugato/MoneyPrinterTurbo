@@ -1999,7 +1999,15 @@ def gemini_tts(
             logger.error("Gemini API key is not set")
             return None
 
-        logger.info(f"start, voice name: {voice_name}, try: 1")
+        # Modelo e instrução de estilo configuráveis. A instrução vai só para a
+        # API; as legendas continuam usando apenas `text`.
+        model_name = (
+            config.app.get("gemini_tts_model_name") or "gemini-2.5-flash-preview-tts"
+        )
+        style_prompt = str(config.app.get("gemini_tts_style_prompt") or "").strip()
+        tts_contents = f"{style_prompt}\n\n{text}" if style_prompt else text
+
+        logger.info(f"start, voice name: {voice_name}, model: {model_name}, try: 1")
 
         generation_config = types.GenerateContentConfig(
             response_modalities=["AUDIO"],
@@ -2016,8 +2024,8 @@ def gemini_tts(
         # 请求结束后释放 HTTP 连接，同时保留原有 PCM 转码和字幕时间轴逻辑。
         with genai.Client(api_key=api_key) as client:
             response = client.models.generate_content(
-                model="gemini-2.5-flash-preview-tts",
-                contents=text,
+                model=model_name,
+                contents=tts_contents,
                 config=generation_config,
             )
 
