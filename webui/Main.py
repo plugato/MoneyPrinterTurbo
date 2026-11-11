@@ -1052,6 +1052,11 @@ def _scan_history_tasks(limit=30):
                 "mtime": mtime,
                 "task_path": task_path,
                 "video_file": video_file,
+                "cross_post_state": (
+                    (tm.load_cross_post_record(name) or {}).get("state")
+                    if video_file
+                    else None
+                ),
                 "source": "history",
             }
         )
@@ -1116,7 +1121,8 @@ def _collect_task_summaries(limit=20):
             "task_id": task_id,
             "subject": subject,
             "state": task.get("state"),
-            "cross_post_state": task.get("cross_post_state"),
+            "cross_post_state": task.get("cross_post_state")
+            or history_task.get("cross_post_state"),
             "progress": int(task.get("progress", 0) or 0),
             "mtime": task_mtime,
             "task_path": task_path,
@@ -1283,9 +1289,118 @@ def _build_video_download_name(subject, index, total):
     return f"{safe_subject}{suffix}.mp4"
 
 
+_PUBLISH_CONFIRM_KEY = "publish_confirm_task_id"
+
+
+def _task_publish_status(task_id, runtime_task=None):
+    """Current publish state of a task: runtime state first, then the saved record."""
+    runtime_task = runtime_task or {}
+    state = runtime_task.get("cross_post_state")
+    if state:
+        return {
+            "state": state,
+            "error": runtime_task.get("cross_post_error"),
+            "results": runtime_task.get("cross_post_results"),
+        }
+    return tm.load_cross_post_record(task_id) or {}
+
+
+def _publish_task_now(task_id):
+    """Start a manual publish and report the outcome with a toast or error."""
+    st.session_state.pop(_PUBLISH_CONFIRM_KEY, None)
+    try:
+        platforms = tm.publish_task(task_id)
+    except tm.PublishError as exc:
+        message = tr(f"Publish Error {exc.code}")
+        st.error(message.format(detail=exc.detail) if "{detail}" in message else message)
+        return False
+    except Exception as exc:
+        logger.exception(f"manual publish failed to start, task_id: {task_id}, {exc}")
+        st.error(tr("Publish Error schedule_failed").format(detail=exc))
+        return False
+    st.toast(tr("Publish Queued").format(platforms=", ".join(platforms)))
+    return True
+
+
+def _render_publish_button(task_id, publish_state, key, disabled=False, compact=False):
+    """Two-step publish button: the first click asks, the second publishes."""
+    is_active = publish_state in {
+        const.CROSS_POST_STATE_PENDING,
+        const.CROSS_POST_STATE_PROCESSING,
+    }
+    confirming = st.session_state.get(_PUBLISH_CONFIRM_KEY) == task_id
+    if confirming:
+        label = tr("Publish Confirm")
+        icon = ":material/check:"
+    elif publish_state == const.CROSS_POST_STATE_COMPLETE:
+        label = tr("Publish Video Again")
+        icon = ":material/done_all:"
+    else:
+        label = tr("Publish Video")
+        icon = ":material/send:"
+    platforms = ", ".join(tm.upload_post.upload_post_service.platforms or [])
+    clicked = st.button(
+        label,
+        key=key,
+        icon=icon,
+        type="primary" if confirming else "secondary",
+        use_container_width=True,
+        help=tr("Publish Confirm Hint").format(platforms=platforms or "-")
+        if confirming or compact
+        else None,
+        disabled=disabled or is_active,
+    )
+    if not clicked:
+        return
+    if confirming:
+        if _publish_task_now(task_id):
+            st.rerun()
+    else:
+        st.session_state[_PUBLISH_CONFIRM_KEY] = task_id
+        st.rerun()
+
+
+def _render_publish_status(publish_status):
+    state = publish_status.get("state")
+    if state in {const.CROSS_POST_STATE_PENDING, const.CROSS_POST_STATE_PROCESSING}:
+        st.info(tr("Publish State Active"), icon=":material/hourglass_top:")
+    elif state == const.CROSS_POST_STATE_FAILED:
+        st.error(
+            tr("Publish State Failed").format(error=publish_status.get("error") or "-")
+        )
+    links = tm.published_post_urls(publish_status.get("results"))
+    if state == const.CROSS_POST_STATE_COMPLETE or links:
+        lines = [f"[{platform}]({url})" for platform, url in links]
+        st.success(
+            tr("Publish State Complete") + (": " + " · ".join(lines) if lines else "")
+        )
+
+
+@st.fragment(run_every="3s")
+def _render_generation_publish_panel(task_id):
+    """Publish button and live publish status below a finished video."""
+    try:
+        runtime_task = sm.state.get_task(task_id) or {}
+    except Exception as exc:
+        logger.warning(f"failed to load task for publish panel: {task_id}, {exc}")
+        runtime_task = {}
+    publish_status = _task_publish_status(task_id, runtime_task)
+    button_cols = st.columns([1, 2, 1])
+    with button_cols[1]:
+        _render_publish_button(
+            task_id,
+            publish_status.get("state"),
+            key=f"publish_generated_video_{task_id}",
+        )
+        if st.session_state.get(_PUBLISH_CONFIRM_KEY) == task_id:
+            platforms = ", ".join(tm.upload_post.upload_post_service.platforms or [])
+            st.caption(tr("Publish Confirm Hint").format(platforms=platforms or "-"))
+    _render_publish_status(publish_status)
+
+
 def _render_task_table(filtered_tasks, key_prefix):
     with st.container(key=f"task_table_header_{key_prefix}"):
-        header_cols = st.columns([1.1, 1.7, 3.0, 0.8, 1.6], vertical_alignment="center")
+        header_cols = st.columns([1.1, 1.6, 2.6, 0.7, 2.1], vertical_alignment="center")
         header_cols[0].caption(tr("Task Status"))
         header_cols[1].caption(tr("Task Updated At"))
         header_cols[2].caption(tr("Task Subject"))
@@ -1316,7 +1431,7 @@ def _render_task_table(filtered_tasks, key_prefix):
                 key=f"task_row_{key_prefix}_{safe_task_key}", border=True
             ):
                 row_cols = st.columns(
-                    [1.1, 1.7, 3.0, 0.8, 1.6],
+                    [1.1, 1.6, 2.6, 0.7, 2.1],
                     vertical_alignment="center",
                 )
                 row_cols[0].write(_task_state_label(task["state"], has_video))
@@ -1325,10 +1440,18 @@ def _render_task_table(filtered_tasks, key_prefix):
                 row_cols[3].write(f"{task['progress']}%")
 
                 action_cols = row_cols[4].columns(
-                    4,
+                    5,
                     vertical_alignment="center",
                     gap="small",
                 )
+                with action_cols[4]:
+                    _render_publish_button(
+                        task_id,
+                        task.get("cross_post_state"),
+                        key=f"publish_task_{key_prefix}_{task_id}",
+                        disabled=not has_video or is_processing,
+                        compact=True,
+                    )
                 with action_cols[0]:
                     play_label = tr("Play")
                     if st.button(
@@ -2222,6 +2345,8 @@ def _render_generation_task_snapshot(task_id, task):
             f"video_files={video_files}, error={exc}"
         )
 
+    if available_videos:
+        _render_generation_publish_panel(task_id)
     _render_generation_logs(task_id)
     if (
         state == const.TASK_STATE_COMPLETE

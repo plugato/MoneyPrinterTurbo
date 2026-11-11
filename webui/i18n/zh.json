@@ -763,6 +763,21 @@
     "Configure Providers": "配置",
     "Active Provider": "正在使用：{provider}",
     "No Configured Providers": "尚未配置服务商。",
-    "Provider Configuration Changed": "配置已更改，请检查该服务商的设置。"
+    "Provider Configuration Changed": "配置已更改，请检查该服务商的设置。",
+    "Publish Video": "发布",
+    "Publish Video Again": "再次发布",
+    "Publish Confirm": "确认发布",
+    "Publish Confirm Hint": "再次点击即可立即将此视频发布到：{platforms}。可见性使用“自动发布设置”中的配置。",
+    "Publish Queued": "已开始发布：{platforms}",
+    "Publish State Active": "正在发布到社交媒体...",
+    "Publish State Complete": "已发布",
+    "Publish State Failed": "发布失败：{error}",
+    "Publish Error not_configured": "请在 设置 > 自动发布设置 中启用 Upload-Post 集成（API 密钥和用户名）。",
+    "Publish Error no_platforms": "请在 设置 > 自动发布设置 中至少选择一个平台。",
+    "Publish Error missing_task": "未找到任务目录。",
+    "Publish Error no_video": "此任务没有可发布的最终视频。",
+    "Publish Error busy": "视频仍在生成中。",
+    "Publish Error already_publishing": "此视频正在发布中。",
+    "Publish Error schedule_failed": "无法开始发布：{detail}"
   }
 }

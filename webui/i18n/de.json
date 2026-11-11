@@ -506,6 +506,21 @@
     "Configure Providers": "Konfigurieren",
     "Active Provider": "Aktiv: {provider}",
     "No Configured Providers": "Noch keine Anbieter eingerichtet.",
-    "Provider Configuration Changed": "Die Konfiguration hat sich geändert. Prüfe die Einstellungen dieses Anbieters."
+    "Provider Configuration Changed": "Die Konfiguration hat sich geändert. Prüfe die Einstellungen dieses Anbieters.",
+    "Publish Video": "Veröffentlichen",
+    "Publish Video Again": "Erneut veröffentlichen",
+    "Publish Confirm": "Veröffentlichung bestätigen",
+    "Publish Confirm Hint": "Klicke erneut, um dieses Video jetzt auf {platforms} zu veröffentlichen. Es erscheint mit der Sichtbarkeit aus den Einstellungen für automatisches Veröffentlichen.",
+    "Publish Queued": "Veröffentlichung gestartet: {platforms}",
+    "Publish State Active": "Wird in sozialen Medien veröffentlicht...",
+    "Publish State Complete": "Veröffentlicht",
+    "Publish State Failed": "Veröffentlichung fehlgeschlagen: {error}",
+    "Publish Error not_configured": "Aktiviere die Upload-Post-Integration (API-Schlüssel und Benutzername) unter Einstellungen > Automatisches Veröffentlichen.",
+    "Publish Error no_platforms": "Wähle mindestens eine Plattform unter Einstellungen > Automatisches Veröffentlichen.",
+    "Publish Error missing_task": "Aufgabenordner nicht gefunden.",
+    "Publish Error no_video": "Diese Aufgabe hat kein fertiges Video zum Veröffentlichen.",
+    "Publish Error busy": "Das Video wird noch erstellt.",
+    "Publish Error already_publishing": "Dieses Video wird bereits veröffentlicht.",
+    "Publish Error schedule_failed": "Veröffentlichung konnte nicht gestartet werden: {detail}"
   }
 }

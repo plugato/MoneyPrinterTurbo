@@ -506,6 +506,21 @@
     "Configure Providers": "Configura",
     "Active Provider": "In uso: {provider}",
     "No Configured Providers": "Nessun fornitore ancora configurato.",
-    "Provider Configuration Changed": "La configurazione è cambiata. Controlla le impostazioni di questo fornitore."
+    "Provider Configuration Changed": "La configurazione è cambiata. Controlla le impostazioni di questo fornitore.",
+    "Publish Video": "Pubblica",
+    "Publish Video Again": "Pubblica di nuovo",
+    "Publish Confirm": "Conferma pubblicazione",
+    "Publish Confirm Hint": "Fai di nuovo clic per pubblicare ora questo video su: {platforms}. Verrà pubblicato con la visibilità impostata in Impostazioni di pubblicazione automatica.",
+    "Publish Queued": "Pubblicazione avviata: {platforms}",
+    "Publish State Active": "Pubblicazione sui social in corso...",
+    "Publish State Complete": "Pubblicato",
+    "Publish State Failed": "Pubblicazione non riuscita: {error}",
+    "Publish Error not_configured": "Attiva l'integrazione Upload-Post (chiave API e nome utente) in Impostazioni > Impostazioni di pubblicazione automatica.",
+    "Publish Error no_platforms": "Scegli almeno una piattaforma in Impostazioni > Impostazioni di pubblicazione automatica.",
+    "Publish Error missing_task": "Cartella dell'attività non trovata.",
+    "Publish Error no_video": "Questa attività non ha un video finale da pubblicare.",
+    "Publish Error busy": "Il video è ancora in fase di generazione.",
+    "Publish Error already_publishing": "Questo video è già in fase di pubblicazione.",
+    "Publish Error schedule_failed": "Impossibile avviare la pubblicazione: {detail}"
   }
 }

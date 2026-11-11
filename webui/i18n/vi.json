@@ -506,6 +506,21 @@
     "Configure Providers": "Cấu hình",
     "Active Provider": "Đang sử dụng: {provider}",
     "No Configured Providers": "Chưa có nhà cung cấp nào được cấu hình.",
-    "Provider Configuration Changed": "Cấu hình đã thay đổi. Hãy kiểm tra cài đặt của nhà cung cấp này."
+    "Provider Configuration Changed": "Cấu hình đã thay đổi. Hãy kiểm tra cài đặt của nhà cung cấp này.",
+    "Publish Video": "Đăng",
+    "Publish Video Again": "Đăng lại",
+    "Publish Confirm": "Xác nhận đăng",
+    "Publish Confirm Hint": "Nhấn lần nữa để đăng video này ngay lên: {platforms}. Chế độ hiển thị theo Cài đặt tự động đăng.",
+    "Publish Queued": "Đã bắt đầu đăng: {platforms}",
+    "Publish State Active": "Đang đăng lên mạng xã hội...",
+    "Publish State Complete": "Đã đăng",
+    "Publish State Failed": "Đăng thất bại: {error}",
+    "Publish Error not_configured": "Hãy bật tích hợp Upload-Post (khóa API và tên người dùng) trong Cài đặt > Cài đặt tự động đăng.",
+    "Publish Error no_platforms": "Hãy chọn ít nhất một nền tảng trong Cài đặt > Cài đặt tự động đăng.",
+    "Publish Error missing_task": "Không tìm thấy thư mục tác vụ.",
+    "Publish Error no_video": "Tác vụ này không có video hoàn chỉnh để đăng.",
+    "Publish Error busy": "Video vẫn đang được tạo.",
+    "Publish Error already_publishing": "Video này đang được đăng.",
+    "Publish Error schedule_failed": "Không thể bắt đầu đăng: {detail}"
   }
 }

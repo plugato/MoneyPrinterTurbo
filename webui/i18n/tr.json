@@ -506,6 +506,21 @@
     "Configure Providers": "Yapılandır",
     "Active Provider": "Kullanımda: {provider}",
     "No Configured Providers": "Henüz yapılandırılmış sağlayıcı yok.",
-    "Provider Configuration Changed": "Yapılandırma değişti. Bu sağlayıcının ayarlarını gözden geçirin."
+    "Provider Configuration Changed": "Yapılandırma değişti. Bu sağlayıcının ayarlarını gözden geçirin.",
+    "Publish Video": "Yayınla",
+    "Publish Video Again": "Yeniden yayınla",
+    "Publish Confirm": "Yayını onayla",
+    "Publish Confirm Hint": "Bu videoyu şimdi {platforms} platformlarında yayınlamak için tekrar tıklayın. Görünürlük, Otomatik Yayın Ayarları'ndaki gibi olur.",
+    "Publish Queued": "Yayın başladı: {platforms}",
+    "Publish State Active": "Sosyal medyada yayınlanıyor...",
+    "Publish State Complete": "Yayınlandı",
+    "Publish State Failed": "Yayın başarısız: {error}",
+    "Publish Error not_configured": "Ayarlar > Otomatik Yayın Ayarları'nda Upload-Post entegrasyonunu (API anahtarı ve kullanıcı adı) açın.",
+    "Publish Error no_platforms": "Ayarlar > Otomatik Yayın Ayarları'nda en az bir platform seçin.",
+    "Publish Error missing_task": "Görev klasörü bulunamadı.",
+    "Publish Error no_video": "Bu görevin yayınlanacak son videosu yok.",
+    "Publish Error busy": "Video hâlâ oluşturuluyor.",
+    "Publish Error already_publishing": "Bu video zaten yayınlanıyor.",
+    "Publish Error schedule_failed": "Yayın başlatılamadı: {detail}"
   }
 }

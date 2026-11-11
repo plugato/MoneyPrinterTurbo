@@ -506,6 +506,21 @@
     "Configure Providers": "Konfigurasi",
     "Active Provider": "Sedang digunakan: {provider}",
     "No Configured Providers": "Belum ada penyedia yang dikonfigurasi.",
-    "Provider Configuration Changed": "Konfigurasi berubah. Periksa pengaturan penyedia ini."
+    "Provider Configuration Changed": "Konfigurasi berubah. Periksa pengaturan penyedia ini.",
+    "Publish Video": "Publikasikan",
+    "Publish Video Again": "Publikasikan lagi",
+    "Publish Confirm": "Konfirmasi publikasi",
+    "Publish Confirm Hint": "Klik sekali lagi untuk memublikasikan video ini sekarang ke: {platforms}. Visibilitas mengikuti Pengaturan Publikasi Otomatis.",
+    "Publish Queued": "Publikasi dimulai: {platforms}",
+    "Publish State Active": "Memublikasikan ke media sosial...",
+    "Publish State Complete": "Dipublikasikan",
+    "Publish State Failed": "Publikasi gagal: {error}",
+    "Publish Error not_configured": "Aktifkan integrasi Upload-Post (kunci API dan nama pengguna) di Pengaturan > Pengaturan Publikasi Otomatis.",
+    "Publish Error no_platforms": "Pilih setidaknya satu platform di Pengaturan > Pengaturan Publikasi Otomatis.",
+    "Publish Error missing_task": "Folder tugas tidak ditemukan.",
+    "Publish Error no_video": "Tugas ini tidak memiliki video akhir untuk dipublikasikan.",
+    "Publish Error busy": "Video masih dibuat.",
+    "Publish Error already_publishing": "Video ini sedang dipublikasikan.",
+    "Publish Error schedule_failed": "Tidak dapat memulai publikasi: {detail}"
   }
 }

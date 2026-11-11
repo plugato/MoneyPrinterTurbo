@@ -763,6 +763,21 @@
     "Configure Providers": "Configure",
     "Active Provider": "In use: {provider}",
     "No Configured Providers": "No providers configured yet.",
-    "Provider Configuration Changed": "Configuration changed. Review this provider in its settings."
+    "Provider Configuration Changed": "Configuration changed. Review this provider in its settings.",
+    "Publish Video": "Publish",
+    "Publish Video Again": "Publish again",
+    "Publish Confirm": "Confirm publish",
+    "Publish Confirm Hint": "Click again to publish this video now to: {platforms}. It goes out with the visibility set in Auto-Publish Settings.",
+    "Publish Queued": "Publishing started: {platforms}",
+    "Publish State Active": "Publishing to social media...",
+    "Publish State Complete": "Published",
+    "Publish State Failed": "Publishing failed: {error}",
+    "Publish Error not_configured": "Turn on the Upload-Post integration (API key and username) in Settings > Auto-Publish Settings.",
+    "Publish Error no_platforms": "Pick at least one platform in Settings > Auto-Publish Settings.",
+    "Publish Error missing_task": "Task folder not found.",
+    "Publish Error no_video": "This task has no final video to publish.",
+    "Publish Error busy": "The video is still being generated.",
+    "Publish Error already_publishing": "This video is already being published.",
+    "Publish Error schedule_failed": "Could not start publishing: {detail}"
   }
 }

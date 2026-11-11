@@ -1207,6 +1207,9 @@ def _record_cross_post_failure(
     results: list[dict] | None = None,
 ) -> None:
     """尽最大努力保存发布失败；状态后端不可用时由日志保留诊断信息。"""
+    _save_cross_post_record(
+        task_id, const.CROSS_POST_STATE_FAILED, results or None, str(error)
+    )
     updated = _patch_cross_post_state(
         task_id,
         cross_post_state=const.CROSS_POST_STATE_FAILED,
@@ -1419,6 +1422,7 @@ def _run_cross_post(
                 f"cross-post completed, task_id: {task_id}, videos: {len(results)}"
             )
 
+        _save_cross_post_record(task_id, cross_post_state, results, cross_post_error)
         state_updated = _patch_cross_post_state(
             task_id,
             cross_post_state=cross_post_state,
@@ -1544,6 +1548,191 @@ def _schedule_cross_post(
         return f"failed to schedule cross-post: {exc}"
 
     return None
+
+
+# Manual publishing of an already generated video. The result of every
+# publish attempt is also written next to the video, so the WebUI still knows
+# a task was published after a restart wipes the in-memory task state.
+CROSS_POST_RECORD_FILE = "cross_post.json"
+_FINAL_VIDEO_FILE_PATTERN = re.compile(r"final-(?P<index>\d+)\.(mp4|mov|webm|mkv)")
+
+
+def _cross_post_record_path(task_id: str) -> str:
+    return path.join(utils.task_dir(task_id), CROSS_POST_RECORD_FILE)
+
+
+def _save_cross_post_record(
+    task_id: str,
+    state: str,
+    results: list[dict] | None,
+    error: str | None,
+) -> None:
+    """Persist the final publish outcome in the task folder (best effort)."""
+    task_path = path.join(utils.task_dir(), task_id)
+    if not path.isdir(task_path):
+        return
+    record = {
+        "state": state,
+        "error": error,
+        "results": results or [],
+        "updated_at": int(time.time()),
+    }
+    try:
+        fd, tmp_path = tempfile.mkstemp(dir=task_path, prefix=".cross_post-")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(record, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, path.join(task_path, CROSS_POST_RECORD_FILE))
+    except Exception as exc:
+        logger.warning(f"failed to save cross-post record, task_id: {task_id}, {exc}")
+
+
+def load_cross_post_record(task_id: str) -> dict | None:
+    """Return the last saved publish outcome of a task, or None."""
+    record_file = path.join(utils.task_dir(), task_id, CROSS_POST_RECORD_FILE)
+    if not path.isfile(record_file):
+        return None
+    try:
+        with open(record_file, "r", encoding="utf-8") as f:
+            record = json.load(f)
+    except Exception as exc:
+        logger.warning(f"failed to read cross-post record: {record_file}, {exc}")
+        return None
+    return record if isinstance(record, dict) else None
+
+
+def published_post_urls(results: list | None) -> list[tuple[str, str]]:
+    """Extract (platform, url) pairs from Upload-Post results."""
+    urls = []
+    for result in results or []:
+        if not isinstance(result, dict):
+            continue
+        platforms = result.get("results")
+        if not isinstance(platforms, dict):
+            continue
+        for platform, info in platforms.items():
+            if isinstance(info, dict) and info.get("url"):
+                urls.append((str(platform), str(info["url"])))
+    return urls
+
+
+def _final_task_videos(task_path: str) -> list[str]:
+    try:
+        names = os.listdir(task_path)
+    except OSError:
+        return []
+    videos = []
+    for name in names:
+        match = _FINAL_VIDEO_FILE_PATTERN.fullmatch(name)
+        if match and path.isfile(path.join(task_path, name)):
+            videos.append((int(match.group("index")), path.join(task_path, name)))
+    return [video for _, video in sorted(videos)]
+
+
+class PublishError(Exception):
+    """Manual publishing could not be started; ``code`` identifies why."""
+
+    def __init__(self, code: str, detail: str = ""):
+        super().__init__(detail or code)
+        self.code = code
+        self.detail = detail
+
+
+def publish_task(task_id: str) -> list[str]:
+    """
+    Publish an already generated task with the Upload-Post settings in use.
+
+    Runs in the background exactly like auto-publish (same title/caption
+    generation, platforms and YouTube options), independent of the
+    auto-publish switch. Returns the platforms it was queued for and raises
+    PublishError when publishing cannot start.
+    """
+    service = upload_post.upload_post_service
+    if not service.is_configured():
+        raise PublishError("not_configured")
+    platforms = [p for p in service.platforms if p]
+    if not platforms:
+        raise PublishError("no_platforms")
+
+    task_path = path.join(utils.task_dir(), task_id)
+    if not re.fullmatch(r"[\w-]+", task_id or "") or not path.isdir(task_path):
+        raise PublishError("missing_task")
+
+    task = sm.state.get_task(task_id) or {}
+    if task and str(task.get("state")) == str(const.TASK_STATE_PROCESSING):
+        raise PublishError("busy")
+    video_paths = [p for p in (task.get("videos") or []) if path.isfile(p)]
+    if not video_paths:
+        video_paths = _final_task_videos(task_path)
+    if not video_paths:
+        raise PublishError("no_video")
+
+    script_data = {}
+    script_file = path.join(task_path, "script.json")
+    if path.isfile(script_file):
+        try:
+            with open(script_file, "r", encoding="utf-8") as f:
+                loaded = json.load(f)
+            if isinstance(loaded, dict):
+                script_data = loaded
+        except Exception as exc:
+            logger.warning(f"failed to read task script: {script_file}, {exc}")
+    params_data = script_data.get("params")
+    params_data = params_data if isinstance(params_data, dict) else {}
+    video_script = script_data.get("script") or task.get("script") or ""
+    params = VideoParams(
+        video_subject=str(
+            params_data.get("video_subject") or task.get("video_subject") or ""
+        ),
+        video_language=str(params_data.get("video_language") or ""),
+    )
+
+    with _cross_post_registry_lock:
+        if (
+            _is_cross_post_active_in_process(task_id)
+            or task.get("cross_post_state") in _ACTIVE_CROSS_POST_STATES
+            and _is_cross_post_owner_alive(task.get("cross_post_owner"))
+        ):
+            raise PublishError("already_publishing")
+        if sm.state.get_task(task_id):
+            sm.state.patch_task(
+                task_id,
+                cross_post_state=const.CROSS_POST_STATE_PENDING,
+                cross_post_results=None,
+                cross_post_error=None,
+                cross_post_owner=_cross_post_process_owner,
+            )
+        else:
+            # The task finished in another process or before a restart, so
+            # this process has no record of it. Recreate a completed record
+            # so the publish worker can store its progress and result.
+            sm.state.update_task(
+                task_id,
+                state=const.TASK_STATE_COMPLETE,
+                progress=100,
+                videos=video_paths,
+                script=video_script,
+                video_subject=params.video_subject,
+                cross_post_state=const.CROSS_POST_STATE_PENDING,
+                cross_post_results=None,
+                cross_post_error=None,
+                cross_post_owner=_cross_post_process_owner,
+            )
+
+    error = _schedule_cross_post(
+        task_id=task_id,
+        video_paths=video_paths,
+        params=params,
+        video_script=video_script,
+        platforms=platforms,
+        youtube_privacy_status=service.youtube_privacy_status,
+        youtube_made_for_kids=service.youtube_made_for_kids,
+    )
+    if error:
+        raise PublishError("schedule_failed", error)
+    logger.info(
+        f"manual publish queued, task_id: {task_id}, platforms: {', '.join(platforms)}"
+    )
+    return platforms
 
 
 def _run_pipeline(

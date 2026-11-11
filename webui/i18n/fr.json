@@ -506,6 +506,21 @@
     "Configure Providers": "Configurer",
     "Active Provider": "En cours d’utilisation : {provider}",
     "No Configured Providers": "Aucun fournisseur configuré pour le moment.",
-    "Provider Configuration Changed": "La configuration a changé. Vérifiez les paramètres de ce fournisseur."
+    "Provider Configuration Changed": "La configuration a changé. Vérifiez les paramètres de ce fournisseur.",
+    "Publish Video": "Publier",
+    "Publish Video Again": "Publier à nouveau",
+    "Publish Confirm": "Confirmer la publication",
+    "Publish Confirm Hint": "Cliquez à nouveau pour publier cette vidéo maintenant sur : {platforms}. Elle sera publiée avec la visibilité définie dans les paramètres de publication automatique.",
+    "Publish Queued": "Publication lancée : {platforms}",
+    "Publish State Active": "Publication sur les réseaux sociaux...",
+    "Publish State Complete": "Publiée",
+    "Publish State Failed": "Échec de la publication : {error}",
+    "Publish Error not_configured": "Activez l'intégration Upload-Post (clé API et nom d'utilisateur) dans Paramètres > Paramètres de publication automatique.",
+    "Publish Error no_platforms": "Choisissez au moins une plateforme dans Paramètres > Paramètres de publication automatique.",
+    "Publish Error missing_task": "Dossier de la tâche introuvable.",
+    "Publish Error no_video": "Cette tâche n'a pas de vidéo finale à publier.",
+    "Publish Error busy": "La vidéo est encore en cours de génération.",
+    "Publish Error already_publishing": "Cette vidéo est déjà en cours de publication.",
+    "Publish Error schedule_failed": "Impossible de lancer la publication : {detail}"
   }
 }

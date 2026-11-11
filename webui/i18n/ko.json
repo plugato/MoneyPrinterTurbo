@@ -506,6 +506,21 @@
     "Configure Providers": "설정",
     "Active Provider": "사용 중: {provider}",
     "No Configured Providers": "아직 설정된 제공업체가 없습니다.",
-    "Provider Configuration Changed": "설정이 변경되었습니다. 이 제공업체의 설정을 확인하세요."
+    "Provider Configuration Changed": "설정이 변경되었습니다. 이 제공업체의 설정을 확인하세요.",
+    "Publish Video": "게시",
+    "Publish Video Again": "다시 게시",
+    "Publish Confirm": "게시 확인",
+    "Publish Confirm Hint": "한 번 더 클릭하면 이 동영상을 지금 {platforms}에 게시합니다. 공개 범위는 자동 게시 설정을 따릅니다.",
+    "Publish Queued": "게시를 시작했습니다: {platforms}",
+    "Publish State Active": "소셜 미디어에 게시하는 중...",
+    "Publish State Complete": "게시됨",
+    "Publish State Failed": "게시 실패: {error}",
+    "Publish Error not_configured": "설정 > 자동 게시 설정에서 Upload-Post 연동(API 키와 사용자 이름)을 켜세요.",
+    "Publish Error no_platforms": "설정 > 자동 게시 설정에서 플랫폼을 하나 이상 선택하세요.",
+    "Publish Error missing_task": "작업 폴더를 찾을 수 없습니다.",
+    "Publish Error no_video": "이 작업에는 게시할 최종 동영상이 없습니다.",
+    "Publish Error busy": "동영상이 아직 생성 중입니다.",
+    "Publish Error already_publishing": "이 동영상은 이미 게시 중입니다.",
+    "Publish Error schedule_failed": "게시를 시작할 수 없습니다: {detail}"
   }
 }

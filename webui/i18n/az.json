@@ -506,6 +506,21 @@
     "Configure Providers": "Tənzimlə",
     "Active Provider": "İstifadədə: {provider}",
     "No Configured Providers": "Hələ tənzimlənmiş provayder yoxdur.",
-    "Provider Configuration Changed": "Parametrlər dəyişib. Bu provayderin parametrlərini yoxlayın."
+    "Provider Configuration Changed": "Parametrlər dəyişib. Bu provayderin parametrlərini yoxlayın.",
+    "Publish Video": "Paylaş",
+    "Publish Video Again": "Yenidən paylaş",
+    "Publish Confirm": "Paylaşımı təsdiqlə",
+    "Publish Confirm Hint": "Bu videonu indi {platforms} platformalarında paylaşmaq üçün yenidən klikləyin. Görünmə Avtomatik Paylaşım Ayarlarına uyğun olacaq.",
+    "Publish Queued": "Paylaşım başladı: {platforms}",
+    "Publish State Active": "Sosial şəbəkələrdə paylaşılır...",
+    "Publish State Complete": "Paylaşıldı",
+    "Publish State Failed": "Paylaşım alınmadı: {error}",
+    "Publish Error not_configured": "Ayarlar > Avtomatik Paylaşım Ayarları bölməsində Upload-Post inteqrasiyasını (API açarı və istifadəçi adı) aktiv edin.",
+    "Publish Error no_platforms": "Ayarlar > Avtomatik Paylaşım Ayarları bölməsində ən azı bir platforma seçin.",
+    "Publish Error missing_task": "Tapşırıq qovluğu tapılmadı.",
+    "Publish Error no_video": "Bu tapşırığın paylaşılacaq son videosu yoxdur.",
+    "Publish Error busy": "Video hələ yaradılır.",
+    "Publish Error already_publishing": "Bu video artıq paylaşılır.",
+    "Publish Error schedule_failed": "Paylaşımı başlatmaq mümkün olmadı: {detail}"
   }
 }

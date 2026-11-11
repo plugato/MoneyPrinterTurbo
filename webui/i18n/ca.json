@@ -506,6 +506,21 @@
     "Configure Providers": "Configura",
     "Active Provider": "En ús: {provider}",
     "No Configured Providers": "Encara no hi ha proveïdors configurats.",
-    "Provider Configuration Changed": "La configuració ha canviat. Revisa aquest proveïdor a la seva configuració."
+    "Provider Configuration Changed": "La configuració ha canviat. Revisa aquest proveïdor a la seva configuració.",
+    "Publish Video": "Publica",
+    "Publish Video Again": "Torna a publicar",
+    "Publish Confirm": "Confirma la publicació",
+    "Publish Confirm Hint": "Torna a fer clic per publicar ara aquest vídeo a: {platforms}. Es publica amb la visibilitat definida a la configuració de publicació automàtica.",
+    "Publish Queued": "Publicació iniciada: {platforms}",
+    "Publish State Active": "Publicant a les xarxes socials...",
+    "Publish State Complete": "Publicat",
+    "Publish State Failed": "Error en publicar: {error}",
+    "Publish Error not_configured": "Activa la integració amb Upload-Post (clau API i usuari) a Configuració > Configuració de publicació automàtica.",
+    "Publish Error no_platforms": "Tria almenys una plataforma a Configuració > Configuració de publicació automàtica.",
+    "Publish Error missing_task": "No s'ha trobat la carpeta de la tasca.",
+    "Publish Error no_video": "Aquesta tasca no té cap vídeo final per publicar.",
+    "Publish Error busy": "El vídeo encara s'està generant.",
+    "Publish Error already_publishing": "Aquest vídeo ja s'està publicant.",
+    "Publish Error schedule_failed": "No s'ha pogut iniciar la publicació: {detail}"
   }
 }
