@@ -32,6 +32,20 @@ services:
       # Token da assinatura Claude (`claude setup-token`), fica no .env fora do git.
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
     restart: always
+  # Estúdio: produz os vídeos da fila (app/estudio/worker.py), um por vez.
+  estudio-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        INSTALL_CLAUDE_CLI: "1"
+    image: moneyprinterturbo-api
+    container_name: "moneyprinterturbo-estudio-worker"
+    command: [ "python3", "-m", "app.estudio.worker" ]
+    volumes: *common-volumes
+    environment:
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+    restart: always
   # Publica a WebUI em video.ancalagon.com.br pelo túnel Cloudflare "pop-os"
   # (protegido pelo Access), sem passar pelo Raspberry. O token fica em .env
   # (TUNNEL_TOKEN=..., fora do git) e também no cofre MySecrets.
