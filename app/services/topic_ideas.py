@@ -62,7 +62,9 @@ def search_anime(name: str) -> list[dict]:
     return [_simplify(m) for m in _anilist(_SEARCH_QUERY, {"s": name})]
 
 
-def _build_prompt(animes: list[dict], count: int, language: str, focus: str) -> str:
+def _build_prompt(
+    animes: list[dict], count: int, language: str, focus: str, performance: str = "", avoid: list[str] | None = None
+) -> str:
     catalog = "\n".join(
         f"- {a['titulo']}"
         + (f" ({a['titulo_en']})" if a["titulo_en"] and a["titulo_en"] != a["titulo"] else "")
@@ -70,6 +72,10 @@ def _build_prompt(animes: list[dict], count: int, language: str, focus: str) -> 
         for a in animes
     )
     focus_line = f"\nFoco pedido pelo criador: {focus}\n" if focus else ""
+    if performance:
+        focus_line += f"\n{performance}\n"
+    if avoid:
+        focus_line += "\nTemas que o canal JÁ fez ou já tem na pauta (não repita nem faça variações próximas):\n" + "\n".join(f"- {t}" for t in avoid[:60]) + "\n"
     return f"""Você é estrategista de um canal de YouTube Shorts/TikTok de anime e sabe o que viraliza.
 
 Animes em alta agora (AniList):
@@ -110,12 +116,14 @@ def generate_ideas(
     focus: str = "",
     anime: str = "",
     app_config=None,
+    performance: str = "",
+    avoid: list[str] | None = None,
 ) -> tuple[list[dict], list[dict]]:
     """Retorna (ideias, animes usados). Com `anime`, gera só para esse anime."""
     animes = search_anime(anime) if anime.strip() else trending_anime()
     if not animes:
         raise ValueError(f"não achei \"{anime}\" no AniList" if anime else "AniList sem resultados")
-    prompt = _build_prompt(animes, count, language, focus.strip())
+    prompt = _build_prompt(animes, count, language, focus.strip(), performance, avoid)
     last_error = None
     for attempt in range(2):
         response = llm._generate_response(prompt=prompt, app_config=app_config)

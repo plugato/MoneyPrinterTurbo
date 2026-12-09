@@ -1,0 +1,77 @@
+"""Piloto automático do Estúdio.
+
+Uma vez por dia, no horário configurado, gera a pauta (animes em alta + o que
+funcionou no canal) e já manda os N melhores temas para a produção. A revisão
+continua manual: nada é publicado sem você aprovar.
+
+Configuração em storage/estudio/settings.json (app/estudio/settings.py).
+"""
+
+from datetime import datetime
+
+from loguru import logger
+
+from app.estudio import db, publisher, settings
+from app.services import topic_ideas
+
+def load() -> dict:
+    return settings.load()
+
+
+def save(cfg: dict) -> None:
+    settings.save(cfg)
+
+
+def recent_topics(limit: int = 60) -> list[str]:
+    with db.connect() as c:
+        rows = c.execute(
+            "SELECT tema FROM videos WHERE status != ? ORDER BY criado_em DESC LIMIT ?",
+            (db.STATUS_DESCARTADO, limit),
+        ).fetchall()
+    return [r[0] for r in rows]
+
+
+def make_pauta(count: int, focus: str = "", anime: str = "", queue: int = 0) -> list[int]:
+    """Gera ideias (com feedback de desempenho) e põe `queue` delas na fila."""
+    ideas, _ = topic_ideas.generate_ideas(
+        count=count,
+        language="pt-BR",
+        focus=focus,
+        anime=anime,
+        performance=publisher.performance_summary(),
+        avoid=recent_topics(),
+    )
+    ids = db.add_ideas(ideas)
+    for vid in ids[:queue]:
+        db.update(vid, status=db.STATUS_FILA)
+    return ids
+
+
+def due(cfg: dict, now: datetime | None = None) -> bool:
+    if not cfg.get("ativo"):
+        return False
+    now = now or datetime.now(publisher.tz())
+    today = now.strftime("%Y-%m-%d")
+    if cfg.get("ultima_execucao") == today:
+        return False
+    try:
+        h, m = (int(x) for x in str(cfg.get("hora", "08:00")).split(":"))
+    except ValueError:
+        h, m = 8, 0
+    return (now.hour, now.minute) >= (h, m)
+
+
+def run_if_due() -> bool:
+    cfg = load()
+    if not due(cfg):
+        return False
+    today = datetime.now(publisher.tz()).strftime("%Y-%m-%d")
+    cfg["ultima_execucao"] = today
+    save(cfg)  # marca antes: uma falha não vira loop de chamadas ao LLM
+    qtd = max(1, int(cfg.get("quantidade") or 2))
+    try:
+        ids = make_pauta(count=max(6, qtd * 3), focus=cfg.get("foco", ""), queue=qtd)
+        logger.success(f"estudio: piloto automático gerou {len(ids)} ideias e pôs {qtd} na fila")
+    except Exception as exc:
+        logger.error(f"estudio: piloto automático falhou: {exc}")
+    return True

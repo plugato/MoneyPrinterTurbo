@@ -1,71 +1,89 @@
-"""🎬 Estúdio: pauta → produção automática → revisão.
+"""🎬 Estúdio: pauta → produção → revisão → agenda → resultados.
 
-A produção roda no container `estudio-worker`; esta página só lê e grava no
-banco do Estúdio (app/estudio/db.py).
+A produção, o agendamento e o piloto automático rodam no container
+`estudio-worker`; esta página lê e grava no banco do Estúdio
+(app/estudio/db.py) e consulta o Upload-Post para métricas.
 """
 
 import os
 import time
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
+import pandas as pd
 import streamlit as st
 
-from app.estudio import db
-from app.services import topic_ideas
+from app.estudio import autopilot, db, publisher
 
 st.set_page_config(page_title="Estúdio", page_icon="🎬", layout="wide")
 
 st.title("🎬 Estúdio")
-st.caption("Escolha os temas, o resto é automático. Você só revisa antes de publicar.")
+st.caption(
+    "Escolha os temas, o resto é automático. Você só revisa; os aprovados são "
+    f"agendados sozinhos às {' e '.join(publisher.slots())} em {', '.join(publisher.platforms())}."
+)
+
+WEEKDAYS = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
 
 
 def _when(ts: float) -> str:
     return datetime.fromtimestamp(ts).strftime("%d/%m %H:%M")
 
 
-def _worker_alive() -> bool:
-    """O worker grava um batimento a cada volta do loop."""
+def _slot_label(value: str) -> str:
     try:
-        return time.time() - os.path.getmtime(db.db_path() + ".heartbeat") < 90
+        d = datetime.fromisoformat(value)
+    except ValueError:
+        return value or "?"
+    return f"{WEEKDAYS[d.weekday()]} {d:%d/%m} às {d:%H:%M}"
+
+
+def _worker_alive() -> bool:
+    try:
+        return time.time() - os.path.getmtime(db.db_path() + ".heartbeat") < 600
     except OSError:
         return False
 
 
+def _fmt_int(v) -> str:
+    try:
+        return f"{int(v):,}".replace(",", ".")
+    except (TypeError, ValueError):
+        return "–"
+
+
 counts = db.counts()
-c1, c2, c3, c4, c5 = st.columns(5)
-c1.metric("💡 Ideias", counts.get(db.STATUS_IDEIA, 0))
-c2.metric("⏳ Na fila", counts.get(db.STATUS_FILA, 0) + counts.get(db.STATUS_PRODUZINDO, 0))
-c3.metric("👀 Para revisar", counts.get(db.STATUS_REVISAO, 0))
-c4.metric("✅ Aprovados", counts.get(db.STATUS_APROVADO, 0))
-c5.metric("❌ Erros", counts.get(db.STATUS_ERRO, 0))
+cols = st.columns(6)
+cols[0].metric("💡 Ideias", counts.get(db.STATUS_IDEIA, 0))
+cols[1].metric("⏳ Produção", counts.get(db.STATUS_FILA, 0) + counts.get(db.STATUS_PRODUZINDO, 0))
+cols[2].metric("👀 Revisar", counts.get(db.STATUS_REVISAO, 0))
+cols[3].metric("📅 Agendados", counts.get(db.STATUS_AGENDADO, 0) + counts.get(db.STATUS_APROVADO, 0))
+cols[4].metric("🚀 Publicados", counts.get(db.STATUS_PUBLICADO, 0))
+cols[5].metric("❌ Erros", counts.get(db.STATUS_ERRO, 0))
 if not _worker_alive():
     st.warning(
-        "O produtor de vídeos (container `estudio-worker`) não está respondendo. "
-        "A fila só anda com ele ligado."
+        "O produtor (container `estudio-worker`) não está respondendo. "
+        "Produção, agendamento e piloto automático só andam com ele ligado."
     )
 
-tab_pauta, tab_fila, tab_revisao, tab_aprovados = st.tabs(
-    ["💡 Pauta", "⏳ Produção", "👀 Revisão", "✅ Aprovados"]
-)
+tabs = st.tabs(["💡 Pauta", "⏳ Produção", "👀 Revisão", "📅 Agenda", "📈 Resultados", "🤖 Piloto automático"])
 
 # --------------------------------------------------------------------- Pauta
-with tab_pauta:
+with tabs[0]:
     with st.form("pauta_form"):
         col_a, col_b, col_c = st.columns([2, 2, 1])
         anime = col_a.text_input("Anime específico (opcional)", placeholder="Vazio = em alta agora")
         foco = col_b.text_input("Foco (opcional)", placeholder="Ex.: teorias, vilões")
         qtd = col_c.number_input("Quantas", 3, 15, 10)
-        gerar = st.form_submit_button("✨ Gerar pauta", type="primary", use_container_width=True)
+        gerar = st.form_submit_button("✨ Gerar pauta", type="primary", width="stretch")
     if gerar:
         with st.spinner("Buscando o que está em alta e pensando nos temas (≈20 s)..."):
             try:
-                ideas, _ = topic_ideas.generate_ideas(
-                    count=int(qtd), language="pt-BR", focus=foco, anime=anime
-                )
-                db.add_ideas(ideas)
-                st.success(f"{len(ideas)} ideias novas na pauta.")
+                ids = autopilot.make_pauta(count=int(qtd), focus=foco, anime=anime)
+                st.success(f"{len(ids)} ideias novas na pauta.")
             except Exception as exc:
                 st.error(f"Não deu para gerar a pauta: {exc}")
+    if publisher.performance_summary():
+        st.caption("📈 A pauta já leva em conta o desempenho dos vídeos publicados.")
 
     ideias = db.list_by_status(db.STATUS_IDEIA, order="criado_em DESC")
     if not ideias:
@@ -85,26 +103,19 @@ with tab_pauta:
                     unsafe_allow_html=True,
                 )
         b1, b2 = st.columns(2)
-        if b1.button(
-            f"▶️ Produzir {len(escolhidos)} selecionado(s)",
-            type="primary",
-            disabled=not escolhidos,
-            use_container_width=True,
-        ):
+        if b1.button(f"▶️ Produzir {len(escolhidos)} selecionado(s)", type="primary",
+                     disabled=not escolhidos, width="stretch"):
             for vid in escolhidos:
                 db.update(vid, status=db.STATUS_FILA)
             st.rerun()
-        if b2.button(
-            f"🗑️ Descartar {len(escolhidos)} selecionado(s)",
-            disabled=not escolhidos,
-            use_container_width=True,
-        ):
+        if b2.button(f"🗑️ Descartar {len(escolhidos)} selecionado(s)",
+                     disabled=not escolhidos, width="stretch"):
             for vid in escolhidos:
                 db.update(vid, status=db.STATUS_DESCARTADO)
             st.rerun()
 
 # ---------------------------------------------------------------- Produção
-with tab_fila:
+with tabs[1]:
 
     @st.fragment(run_every=10)
     def _fila():
@@ -132,7 +143,7 @@ with tab_fila:
     _fila()
 
 # ----------------------------------------------------------------- Revisão
-with tab_revisao:
+with tabs[2]:
     itens = db.list_by_status(db.STATUS_REVISAO, order="atualizado_em")
     if not itens:
         st.info("Nada para revisar agora.")
@@ -148,40 +159,176 @@ with tab_revisao:
                 st.caption(f"🎬 {item['anime']} · pronto em {_when(item['atualizado_em'])}")
                 if (item.get("extra") or {}).get("voz_reserva"):
                     st.warning("Feito com a voz reserva (cota do Gemini acabou).")
-                titulo = st.text_input("Título", item["titulo"], key=f"tit_{item['id']}", max_chars=100)
-                descricao = st.text_area("Descrição", item["descricao"], key=f"desc_{item['id']}", height=90)
-                tags = st.text_input(
-                    "Hashtags (separadas por espaço)",
-                    " ".join(item["tags"]),
-                    key=f"tags_{item['id']}",
-                )
+                titulo = st.text_input("Título", item["titulo"], key=f"tit_{item['id']}", max_chars=100) or ""
+                descricao = st.text_area("Descrição", item["descricao"], key=f"desc_{item['id']}", height=90) or ""
+                tags = st.text_input("Hashtags (separadas por espaço)", " ".join(item["tags"]),
+                                     key=f"tags_{item['id']}") or ""
                 with st.expander("Roteiro narrado"):
                     st.write(item["roteiro"])
                 b1, b2, b3 = st.columns(3)
-                if b1.button("✅ Aprovar", key=f"ok_{item['id']}", type="primary", use_container_width=True):
-                    db.update(
-                        item["id"],
-                        status=db.STATUS_APROVADO,
-                        titulo=titulo.strip(),
-                        descricao=descricao.strip(),
-                        tags=[t.lstrip("#") for t in tags.split() if t.strip("#")],
-                    )
+                if b1.button("✅ Aprovar e agendar", key=f"ok_{item['id']}", type="primary",
+                             width="stretch",
+                             help=f"Entra no próximo horário livre: {_slot_label(publisher.next_free_slot())}"):
+                    db.update(item["id"], status=db.STATUS_APROVADO, titulo=titulo.strip(),
+                              descricao=descricao.strip(),
+                              tags=[t.lstrip("#") for t in tags.split() if t.strip("#")])
+                    st.toast("Aprovado! O produtor agenda em instantes.")
                     st.rerun()
-                if b2.button("🔁 Refazer", key=f"redo_{item['id']}", use_container_width=True,
+                if b2.button("🔁 Refazer", key=f"redo_{item['id']}", width="stretch",
                              help="Gera de novo com outro roteiro e outra ordem de imagens."):
                     db.update(item["id"], status=db.STATUS_FILA, tentativas=0)
                     st.rerun()
-                if b3.button("🗑️ Descartar", key=f"del_{item['id']}", use_container_width=True):
+                if b3.button("🗑️ Descartar", key=f"del_{item['id']}", width="stretch"):
                     db.update(item["id"], status=db.STATUS_DESCARTADO)
                     st.rerun()
 
-# --------------------------------------------------------------- Aprovados
-with tab_aprovados:
-    itens = db.list_by_status(db.STATUS_APROVADO, order="atualizado_em")
-    if not itens:
-        st.info("Nenhum vídeo aprovado esperando agendamento.")
-    else:
-        st.caption("O agendamento automático (12h e 19h, YouTube + Instagram) chega na próxima fase.")
-    for item in itens:
+# ------------------------------------------------------------------ Agenda
+with tabs[3]:
+    aguardando = db.list_by_status(db.STATUS_APROVADO, order="atualizado_em")
+    for item in aguardando:
+        err = (item.get("extra") or {}).get("erro_agendamento")
         with st.container(border=True):
-            st.markdown(f"**{item['titulo']}**  \n🎬 *{item['anime']}* · {' '.join('#' + t for t in item['tags'])}")
+            st.markdown(f"⏳ **{item['titulo']}** — aguardando o produtor agendar")
+            if err:
+                st.caption(f"Última tentativa falhou: {err}")
+
+    agendados = db.list_by_status(db.STATUS_AGENDADO, order="agendado_para")
+    if not agendados and not aguardando:
+        st.info("Nada agendado. Aprove vídeos na aba Revisão.")
+    dia_atual = ""
+    for item in agendados:
+        dia = item["agendado_para"][:10]
+        if dia != dia_atual:
+            dia_atual = dia
+            st.subheader(_slot_label(item["agendado_para"]).rsplit(" às", 1)[0])
+        with st.container(border=True):
+            col_t, col_h, col_b = st.columns([6, 3, 3], vertical_alignment="center")
+            col_t.markdown(f"🕒 **{item['agendado_para'][11:16]}** · {item['titulo']}  \n🎬 *{item['anime']}*")
+            with col_h.popover("✏️ Mudar horário", width="stretch"):
+                atual = datetime.fromisoformat(item["agendado_para"])
+                d = st.date_input("Dia", atual.date(), min_value=date.today(), key=f"d_{item['id']}")
+                h = st.time_input("Hora", atual.time(), step=timedelta(minutes=15), key=f"h_{item['id']}")
+                if st.button("Salvar", key=f"save_{item['id']}"):
+                    novo = datetime.combine(d, h).strftime("%Y-%m-%dT%H:%M:00")
+                    try:
+                        publisher.reschedule(item, novo)
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(str(exc))
+            if col_b.button("↩️ Cancelar", key=f"cancel_{item['id']}", width="stretch",
+                            help="Tira da agenda do Upload-Post e volta para Aprovados (será reagendado). "
+                                 "Para não publicar, cancele e depois descarte."):
+                try:
+                    publisher.cancel(item)
+                    db.update(item["id"], status=db.STATUS_REVISAO)
+                    st.rerun()
+                except Exception as exc:
+                    st.error(str(exc))
+
+    publicados = db.list_by_status(db.STATUS_PUBLICADO, order="agendado_para DESC")[:10]
+    if publicados:
+        st.divider()
+        st.subheader("🚀 Publicados recentemente")
+        for item in publicados:
+            links = (item.get("extra") or {}).get("links") or {}
+            st.markdown(
+                f"**{item['titulo']}** · {_slot_label(item['agendado_para'])} · "
+                + " · ".join(f"[{p}]({u})" for p, u in links.items() if u)
+            )
+
+# -------------------------------------------------------------- Resultados
+with tabs[4]:
+
+    @st.cache_data(ttl=900, show_spinner="Buscando métricas nas plataformas...")
+    def _analytics():
+        return publisher.account_analytics()
+
+    col_r, _ = st.columns([1, 4])
+    if col_r.button("🔄 Atualizar agora"):
+        _analytics.clear()
+        with st.spinner("Atualizando métricas dos vídeos..."):
+            publisher.sync_published()
+            publisher.refresh_post_metrics()
+    try:
+        data = _analytics()
+    except Exception as exc:
+        data = {}
+        st.error(f"Não deu para buscar as métricas da conta: {exc}")
+
+    nomes = {"youtube": "▶️ YouTube", "instagram": "📸 Instagram"}
+    series = {}
+    for plat, info in data.items():
+        if not isinstance(info, dict):
+            continue
+        st.markdown(f"#### {nomes.get(plat, plat)}")
+        c = st.columns(5)
+        c[0].metric("Seguidores", _fmt_int(info.get("followers")))
+        c[1].metric("Visualizações" if "views" in info else "Impressões",
+                    _fmt_int(info.get("views", info.get("impressions"))))
+        c[2].metric("Alcance", _fmt_int(info.get("reach")))
+        c[3].metric("Curtidas", _fmt_int(info.get("likes")))
+        c[4].metric("Comentários", _fmt_int(info.get("comments")))
+        if info.get("stale"):
+            st.caption(f"⚠️ Dados atrasados: {info.get('stale_reason') or 'a plataforma ainda não atualizou'}")
+        ts = info.get("reach_timeseries") or []
+        if ts:
+            series[nomes.get(plat, plat)] = {p["date"]: p["value"] for p in ts}
+    if series:
+        st.markdown("#### Alcance por dia (últimos 30 dias)")
+        st.line_chart(pd.DataFrame(series).fillna(0))
+
+    publicados = [i for i in db.list_by_status(db.STATUS_PUBLICADO) if (i.get("extra") or {}).get("metricas")]
+    st.markdown("#### Vídeos do Estúdio")
+    if not publicados:
+        st.info("As métricas por vídeo aparecem aqui depois que os vídeos agendados forem publicados.")
+    else:
+        linhas = []
+        for i in publicados:
+            m = i["extra"]["metricas"]
+            linhas.append({
+                "Vídeo": i["titulo"],
+                "Anime": i["anime"],
+                "Formato": i["formato"],
+                "Publicado": _slot_label(i["agendado_para"]),
+                "Views total": publisher.total_views(i),
+                "YouTube views": (m.get("youtube") or {}).get("views", 0),
+                "Instagram views": (m.get("instagram") or {}).get("views", 0),
+                "Curtidas": sum((v.get("likes") or 0) for v in m.values()),
+                "Comentários": sum((v.get("comments") or 0) for v in m.values()),
+            })
+        df = pd.DataFrame(linhas).sort_values("Views total", ascending=False)
+        st.dataframe(df, hide_index=True, width="stretch")
+        c1, c2 = st.columns(2)
+        c1.markdown("**Média de views por formato**")
+        c1.bar_chart(df.groupby("Formato")["Views total"].mean().sort_values(ascending=False))
+        c2.markdown("**Média de views por anime**")
+        c2.bar_chart(df.groupby("Anime")["Views total"].mean().sort_values(ascending=False))
+
+# -------------------------------------------------------- Piloto automático
+with tabs[5]:
+    cfg = autopilot.load()
+    st.markdown(
+        "Todo dia, no horário escolhido, o Estúdio gera a pauta sozinho (animes em alta + "
+        "o que deu certo no canal) e já manda os melhores temas para a produção. "
+        "**Você continua aprovando cada vídeo** na aba Revisão antes de ele ser agendado."
+    )
+    with st.form("autopilot_form"):
+        ativo = st.toggle("Piloto automático ligado", cfg["ativo"])
+        c1, c2 = st.columns(2)
+        hora = c1.time_input("Horário da pauta diária",
+                             datetime.strptime(cfg["hora"], "%H:%M").time(), step=timedelta(minutes=30))
+        quantidade = c2.number_input("Vídeos por dia", 1, 6, int(cfg["quantidade"]))
+        foco = st.text_input("Foco fixo (opcional)", cfg["foco"], placeholder="Ex.: só shounen, evitar romance")
+        st.markdown("**Horários de publicação**")
+        horarios = st.text_input("Horários (separados por vírgula)", ", ".join(publisher.slots()))
+        if st.form_submit_button("💾 Salvar", type="primary"):
+            autopilot.save({"ativo": ativo, "hora": hora.strftime("%H:%M"),
+                            "quantidade": int(quantidade), "foco": foco.strip(),
+                            "horarios": [h.strip() for h in horarios.split(",") if h.strip()]})
+            st.success("Salvo.")
+            st.rerun()
+    if cfg.get("ultima_execucao"):
+        st.caption(f"Última pauta automática: {cfg['ultima_execucao']}")
+    st.caption(
+        "Limite: a voz do Gemini faz 10 narrações por dia; acima disso os vídeos saem com a voz reserva."
+    )

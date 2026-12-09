@@ -170,6 +170,8 @@ class VideoParams(BaseModel):
     # Cartela do gancho nos primeiros segundos; texto vazio = gerado do roteiro.
     hook_card_enabled: bool = bool(config.ui.get("hook_card_enabled", False))
     hook_text: str = Field(default="", max_length=200)
+    # Não publicar automaticamente ao terminar (usado pelo Estúdio).
+    skip_auto_upload: bool = False
 
 
 class SubtitleRequest(BaseModel):

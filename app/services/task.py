@@ -2158,6 +2158,8 @@ def _run_pipeline(
     cross_post_enabled = (
         upload_post.upload_post_service.is_configured()
         and upload_post.upload_post_service.auto_upload
+        # O Estúdio publica só depois da revisão, pelo próprio agendador.
+        and not getattr(params, "skip_auto_upload", False)
     )
     platforms = (
         list(upload_post.upload_post_service.platforms) if cross_post_enabled else []

@@ -76,6 +76,7 @@ def build_params(item: dict, voice_name: str | None = None) -> VideoParams:
         stroke_width=float(ui.get("stroke_width") or 1.5),
         hook_card_enabled=bool(ui.get("hook_card_enabled", True)),
         n_threads=int(config.app.get("n_threads") or 4),
+        skip_auto_upload=True,
     )
 
 

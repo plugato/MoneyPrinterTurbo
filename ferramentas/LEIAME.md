@@ -31,3 +31,21 @@ O prompt de sistema padrão da WebUI é o de `prompt_viral.md`.
 O `voice.py` confere o início de cada narração (transcrição) e refaz se a
 instrução tiver sido lida em voz alta; se a cota de um modelo acabar (10/dia),
 tenta o próximo de `gemini_tts_fallback_models`.
+
+## 🎬 Estúdio (página da WebUI)
+Pipeline completo: **Pauta → Produção → Revisão → Agenda → Resultados**, com
+piloto automático opcional. Código em `app/estudio/`, página em
+`webui/pages/1_🎬_Estudio.py`, dados em `storage/estudio/` (SQLite +
+`settings.json`).
+
+- O container `estudio-worker` faz tudo em segundo plano: piloto automático
+  (1x/dia), agenda os aprovados no próximo horário livre (12:00 e 19:00,
+  YouTube + Instagram, via `scheduled_date` do Upload-Post), confere o que foi
+  publicado (a cada 5 min), atualiza métricas (de hora em hora) e produz a fila.
+- Nada é publicado sem passar pela aba Revisão. Vídeos do Estúdio usam
+  `skip_auto_upload`, então o `upload_post_auto_upload` da tela principal não
+  os afeta.
+- O Upload-Post publica no horário mesmo com o PC desligado; a produção
+  precisa do PC ligado.
+- A pauta recebe o resumo de desempenho (`publisher.performance_summary`) e a
+  lista de temas já feitos, para melhorar e não repetir.
