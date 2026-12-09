@@ -4,7 +4,8 @@ O vídeo é dividido em blocos de `clip_duration` segundos. Para cada bloco,
 pegamos o trecho da narração falado naquele momento (pela legenda .srt, ou por
 estimativa proporcional ao texto) e pedimos ao LLM qual imagem da coleção
 combina: personagem citado → imagem dele; sem personagem → capa ou alguém do
-mesmo contexto. O resultado é a lista ordenada de imagens, um item por bloco,
+mesmo contexto; algo real e específico (um ator, um lugar, uma obra) → imagem
+buscada na web (web_images). O resultado é a lista ordenada de imagens, um item por bloco,
 para montagem em modo sequencial.
 """
 
@@ -15,7 +16,7 @@ import re
 
 from loguru import logger
 
-from app.services import anime_images, llm
+from app.services import anime_images, llm, web_images
 from app.utils.subtitle_reader import moviepy_subtitles
 
 
@@ -77,24 +78,15 @@ Linha do tempo (o que está sendo falado em cada bloco):
 
 Regras:
 1. Se o bloco cita um personagem (nome, apelido ou "ela/ele" claramente referente a ele), use a imagem desse personagem.
-2. Se não cita ninguém, use uma capa ou o personagem do contexto mais próximo (quem foi citado antes ou depois).
-3. Nunca repita a mesma imagem em dois blocos seguidos. Se o mesmo personagem continua sendo o assunto, alterne com outro personagem relacionado ou com uma capa.
-4. O bloco 0 é o gancho: escolha a imagem mais impactante para o assunto.
-5. Varie as imagens ao longo do vídeo.
+2. Se o bloco fala de algo REAL e ESPECÍFICO que não está nas imagens (uma pessoa real como um ator, dublador, autor ou músico; um lugar real; um filme, banda, música ou outra obra; um objeto ou criatura do folclore), peça uma busca na web: {{"busca": "título da página na Wikipédia em inglês", "contexto": "o que é, em 2 ou 3 palavras", "tipo": "real", "reserva": N}}. Ex.: {{"busca": "Ken Takakura", "contexto": "ator japonês", ...}}, {{"busca": "Project Serpo", "contexto": "teoria conspiratória", ...}}. Cuidado com nomes iguais aos de personagens: a busca é para a coisa REAL. N é a imagem da lista para usar se a busca falhar.
+3. Para um conceito visual genérico importante para entender a fala (ex.: "disco voador", "cemitério à noite"), use {{"busca": "termo em português", "tipo": "generico", "reserva": N}}.
+4. Use busca só quando ela realmente ajuda a entender o que está sendo dito; no máximo 1 em cada 3 blocos. O resto vem da lista.
+5. Se não cita ninguém nem nada específico, use uma capa ou o personagem do contexto mais próximo.
+6. Nunca repita a mesma imagem da lista em dois blocos seguidos; alterne com um personagem relacionado ou uma capa. Exceção: a mesma busca pode continuar no bloco seguinte (máx. 2 seguidos) se a fala ainda é sobre aquilo.
+7. O bloco 0 é o gancho: escolha a imagem mais impactante para o assunto.
 
-Responda APENAS com JSON: uma lista com {len(slots)} números (um por bloco, na ordem), sem nenhum texto extra.
-Exemplo para 4 blocos: [3, 0, 7, 3]"""
-
-
-def _fix_order(order: list[int], n_images: int, n_slots: int) -> list[int]:
-    order = [i if isinstance(i, int) and 0 <= i < n_images else 0 for i in order][:n_slots]
-    while len(order) < n_slots:
-        order.append(order[-1] if order else 0)
-    for k in range(1, len(order)):
-        if order[k] == order[k - 1] and n_images > 1:
-            used = set(order[max(0, k - 2): k + 2])
-            order[k] = next((i for i in range(n_images) if i not in used), (order[k] + 1) % n_images)
-    return order
+Responda APENAS com JSON: uma lista com {len(slots)} itens (um por bloco, na ordem), sem nenhum texto extra.
+Exemplo para 5 blocos: [3, 0, {{"busca": "Ken Takakura", "contexto": "ator japonês", "tipo": "real", "reserva": 2}}, 7, 3]"""
 
 
 def plan_scenes(
@@ -128,16 +120,51 @@ def plan_scenes(
             response = llm._generate_response(prompt=prompt, app_config=app_config)
             if isinstance(response, str) and response.startswith("Error: "):
                 raise ValueError(response)
-            match = re.search(r"\[[\d\s,]*\]", llm._strip_code_fence(response or ""))
+            match = re.search(r"\[.*\]", llm._strip_code_fence(response or ""), re.S)
             if not match:
-                raise ValueError("resposta sem lista de números")
-            order = _fix_order(json.loads(match.group(0)), len(images), len(slots))
-            plan = [images[i]["caminho"] for i in order]
-            logger.info(
-                "scene_matcher: "
-                + " | ".join(f"{s['inicio']}s {images[i]['nome']}" for s, i in zip(slots, order))
-            )
-            return plan
+                raise ValueError("resposta sem lista")
+            raw = json.loads(match.group(0))
+            return _resolve(raw, images, slots)
         except Exception as exc:
             logger.warning(f"scene_matcher: tentativa {attempt + 1} falhou: {exc}")
     return []
+
+
+def _resolve(raw: list, images: list[dict], slots: list[dict]) -> list[str]:
+    """Troca buscas por imagens baixadas (ou pela reserva) e evita repetições."""
+    raw = list(raw)[: len(slots)]
+    while len(raw) < len(slots):
+        raw.append(raw[-1] if raw else 0)
+    fetched: dict[tuple, str] = {}
+    entries = []  # (caminho, rótulo)
+    for item in raw:
+        if isinstance(item, dict) and item.get("busca"):
+            key = (str(item["busca"]).strip(), item.get("tipo") or "real", str(item.get("contexto") or "").strip())
+            if key not in fetched:
+                try:
+                    fetched[key] = web_images.fetch(key[0], key[1], key[2])
+                except Exception as exc:
+                    logger.warning(f"scene_matcher: busca '{key[0]}' falhou: {exc}")
+                    fetched[key] = ""
+            if fetched[key]:
+                entries.append((fetched[key], f"🌐 {key[0]}"))
+                continue
+            item = item.get("reserva", 0)
+        idx = item if isinstance(item, int) and 0 <= item < len(images) else 0
+        entries.append((images[idx]["caminho"], images[idx]["nome"]))
+
+    # Mesma imagem em blocos seguidos: troca por outra da coleção (imagem da web pode ficar 2 blocos).
+    web_root = web_images.web_dir()
+    for k in range(1, len(entries)):
+        is_web = entries[k][0].startswith(web_root)
+        repeated = entries[k][0] == entries[k - 1][0]
+        third_web = is_web and k >= 2 and entries[k][0] == entries[k - 2][0]
+        if repeated and (not is_web or third_web) and len(images) > 1:
+            near = {e[0] for e in entries[max(0, k - 2): k + 2]}
+            alt = next((m for m in images if m["caminho"] not in near), images[0])
+            entries[k] = (alt["caminho"], alt["nome"])
+    logger.info(
+        "scene_matcher: "
+        + " | ".join(f"{s['inicio']}s {label}" for s, (_, label) in zip(slots, entries))
+    )
+    return [path for path, _ in entries]
