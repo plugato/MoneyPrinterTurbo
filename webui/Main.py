@@ -45,6 +45,8 @@ from app.models.schema import (
     VideoParams,
     VideoTransitionMode,
 )
+from app.services import anime_images as anime_images_service
+from app.services import topic_ideas as topic_ideas_service
 from app.services import bgm as bgm_service
 from app.services import material_upload as material_upload_service
 from app.services import (
@@ -632,6 +634,182 @@ def _build_uploaded_file_path(uploaded_file, target_dir, allowed_extensions, pre
         raise ValueError("invalid uploaded file path")
     return file_path
 
+
+
+
+def _use_topic_idea(idea):
+    """Callback: coloca a ideia no tema e prepara as imagens do anime."""
+    st.session_state["video_subject"] = idea["tema"]
+    if idea.get("gancho"):
+        st.session_state["video_script_prompt"] = (
+            f"Comece o vídeo com este gancho (pode ajustar levemente): {idea['gancho']}"
+        )
+    anime = idea.get("anime", "")
+    if anime:
+        st.session_state["anime_bank_search"] = anime
+        slug = anime_images_service.slugify(anime)
+        if slug in anime_images_service.list_collections():
+            st.session_state["anime_bank_selected"] = slug
+        else:
+            st.session_state["anime_bank_autofetch"] = anime
+
+
+def _render_topic_ideas():
+    """Gera ideias de tema com o LLM a partir do que está em alta no AniList."""
+    with st.expander("💡 Ideias de tema (animes em alta)", expanded=False):
+        st.caption(
+            "Busca os animes em alta agora no AniList e pede ao modelo de IA "
+            "temas com gancho. Clique em Usar para preencher o tema."
+        )
+        col_anime, col_focus = st.columns(2)
+        anime = col_anime.text_input(
+            "Anime específico (opcional)",
+            key="topic_ideas_anime",
+            placeholder="Vazio = animes em alta",
+        )
+        focus = col_focus.text_input(
+            "Foco (opcional)",
+            key="topic_ideas_focus",
+            placeholder="Ex.: teorias, vilões, curiosidades",
+        )
+        col_count, col_btn = st.columns([1, 2], vertical_alignment="bottom")
+        count = col_count.number_input(
+            "Quantas", min_value=3, max_value=15, value=8, key="topic_ideas_count"
+        )
+        if col_btn.button(
+            "Gerar ideias", key="topic_ideas_generate", type="primary", use_container_width=True
+        ):
+            language = st.session_state.get("script_language_select") or "pt-BR"
+            with st.spinner("Buscando o que está em alta e gerando ideias..."):
+                try:
+                    ideas, animes = _run_llm_read_operation(
+                        "generate_topic_ideas",
+                        lambda app_config: topic_ideas_service.generate_ideas(
+                            count=int(count),
+                            language=language,
+                            focus=focus,
+                            anime=anime,
+                            app_config=app_config,
+                        ),
+                    )
+                    st.session_state["topic_ideas"] = ideas
+                    st.session_state["topic_ideas_animes"] = [
+                        min((a["titulo"], a["titulo_en"] or a["titulo"]), key=len)
+                        for a in animes
+                    ]
+                except Exception as exc:
+                    logger.warning(f"topic ideas failed: {exc}")
+                    st.error(f"Não deu para gerar ideias: {exc}")
+
+        ideas = st.session_state.get("topic_ideas") or []
+        if not ideas:
+            return
+        animes = st.session_state.get("topic_ideas_animes") or []
+        if animes and not anime:
+            st.caption("Em alta: " + " · ".join(animes))
+        for i, idea in enumerate(ideas):
+            with st.container(border=True):
+                col_text, col_use = st.columns([5, 1], vertical_alignment="center")
+                col_text.markdown(
+                    f"**{idea['tema']}**  \n"
+                    f"🎬 *{idea['anime']}* · {idea['formato']}  \n"
+                    f"🪝 \"{idea['gancho']}\"  \n"
+                    f"<small>{idea['por_que']}</small>",
+                    unsafe_allow_html=True,
+                )
+                col_use.button(
+                    "Usar",
+                    key=f"topic_idea_use_{i}",
+                    on_click=_use_topic_idea,
+                    args=(idea,),
+                    use_container_width=True,
+                )
+
+def _render_anime_image_bank():
+    """Banco de imagens de anime (AniList) como alternativa ao upload manual."""
+    with st.expander("🎌 Imagens de anime (AniList)", expanded=True):
+        st.caption(
+            "Baixe capas e personagens de um anime e use como material. "
+            "Com \"Movimento das imagens\" em zoom, cada imagem vira uma cena animada. "
+            "A coleção selecionada é usada automaticamente no vídeo."
+        )
+        col_name, col_btn = st.columns([3, 1], vertical_alignment="bottom")
+        anime_name = col_name.text_input(
+            "Nome do anime (como no AniList; separe buscas extras com ;)",
+            key="anime_bank_search",
+            placeholder="Ex.: Kusuriya no Hitorigoto; Frieren",
+        )
+        autofetch = st.session_state.pop("anime_bank_autofetch", "")
+        if autofetch or col_btn.button("Baixar", key="anime_bank_fetch", use_container_width=True):
+            searches = [part for part in (autofetch or anime_name).split(";") if part.strip()]
+            if not searches:
+                st.warning("Digite o nome do anime.")
+            else:
+                bar = st.progress(0.0, text="Buscando no AniList...")
+                try:
+                    slug, files = anime_images_service.fetch_collection(
+                        searches,
+                        progress=lambda v: bar.progress(v, text="Montando imagens..."),
+                    )
+                    st.session_state["anime_bank_selected"] = slug
+                    st.success(f"{len(files)} imagens prontas em \"{slug}\".")
+                except Exception as exc:
+                    logger.warning(f"anime image bank fetch failed: {exc}")
+                    st.error(f"Não deu para baixar: {exc}")
+                finally:
+                    bar.empty()
+
+        collections = anime_images_service.list_collections()
+        if not collections:
+            st.info("Nenhuma coleção ainda. Baixe um anime acima.")
+            return
+        slugs = list(collections)
+        if st.session_state.get("anime_bank_selected") not in slugs:
+            st.session_state["anime_bank_selected"] = slugs[0]
+        slug = st.selectbox(
+            "Coleção",
+            slugs,
+            key="anime_bank_selected",
+            format_func=lambda s: f"{s} ({len(collections[s])} imagens)",
+        )
+        files = collections[slug]
+        st.image(files[:6], width=90)
+        st.session_state.setdefault(
+            "anime_scene_matching", bool(config.app.get("anime_scene_matching", True))
+        )
+        matching = st.checkbox(
+            "🎯 Sincronizar imagens com a narração",
+            key="anime_scene_matching",
+            help="O Opus lê o roteiro e mostra o personagem citado em cada frase. "
+            "Vale para um vídeo por vez.",
+        )
+        _set_runtime_config("app", "anime_scene_matching", matching)
+        active = st.session_state.get("local_video_materials") or []
+        anime_root = anime_images_service.anime_root()
+        only_anime = all(
+            os.path.commonpath([anime_root, os.path.abspath(m.get("url", "") or "/")])
+            == anime_root
+            for m in active
+        )
+        if not active or only_anime:
+            # Sem upload próprio, a coleção selecionada vira o material do vídeo.
+            active = [{"provider": "local", "url": path, "duration": 0} for path in files]
+            st.session_state["local_video_materials"] = active
+        in_use = bool(active) and all(
+            os.path.dirname(m.get("url", "")) == os.path.dirname(files[0]) for m in active
+        )
+        if in_use:
+            st.success(f"Em uso: {len(active)} imagens de \"{slug}\".")
+        elif st.button(
+            "Usar esta coleção (no lugar dos arquivos enviados)",
+            key="anime_bank_use",
+            type="primary",
+            use_container_width=True,
+        ):
+            st.session_state["local_video_materials"] = [
+                {"provider": "local", "url": path, "duration": 0} for path in files
+            ]
+            st.rerun()
 
 def _save_uploaded_local_materials(uploaded_files):
     """Validate a WebUI material batch and undo earlier files on failure."""
@@ -1997,6 +2175,7 @@ def _render_top_bar():
 
 
 support_locales = [
+    "pt-BR",
     "ca-ES",
     "zh-CN",
     "zh-HK",
@@ -5962,6 +6141,7 @@ def _render_script_settings(panel, params):
             # 标签行需要容纳“配置大模型”入口，因此无法继续使用 text_area
             # 内置标签。把标签和输入框收进同一个字段容器后，可覆盖内部间距，
             # 同时让该字段与页面上的其它表单控件保持一致的外部节奏。
+            _render_topic_ideas()
             with st.container(key="video_subject_field"):
                 with st.container(
                     key="video_subject_label_row",
@@ -6236,6 +6416,7 @@ def _render_video_settings(panel, params):
                     accept_multiple_files=True,
                     key="local_video_materials_uploader",
                 )
+                _render_anime_image_bank()
 
             # 文案顺序匹配会从关键词生成到最终合成全程保持叙事顺序，因此开启时
             # 顺序拼接是唯一符合实际执行逻辑的选项。同步控件值可避免界面仍显示
@@ -8873,6 +9054,25 @@ def _render_subtitle_settings(panel, params):
             _set_runtime_config(
                 "ui", "subtitle_animation", params.subtitle_animation
             )
+
+            # Cartela do gancho: texto grande animado nos primeiros segundos.
+            st.session_state.setdefault(
+                "hook_card_enabled", bool(config.ui.get("hook_card_enabled", True))
+            )
+            params.hook_card_enabled = st.checkbox(
+                "🪝 Cartela do gancho no início do vídeo",
+                key="hook_card_enabled",
+                help="Texto grande e animado no topo durante a primeira frase. "
+                "Vazio = o Opus resume a primeira frase do roteiro.",
+            )
+            _set_runtime_config("ui", "hook_card_enabled", params.hook_card_enabled)
+            if params.hook_card_enabled:
+                params.hook_text = st.text_input(
+                    "Texto da cartela (vazio = automático)",
+                    key="hook_text",
+                    max_chars=120,
+                    placeholder="Ex.: ELA MORREU POR UM ERRO DO AUTOR",
+                ).strip()
 
             if params.subtitle_position == "custom":
                 saved_custom_position = config.ui.get(

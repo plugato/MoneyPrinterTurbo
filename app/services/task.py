@@ -15,7 +15,7 @@ from loguru import logger
 
 from app.config import config
 from app.models import const
-from app.models.schema import VideoConcatMode, VideoParams
+from app.models.schema import MaterialInfo, VideoConcatMode, VideoParams
 from app.services import bgm as bgm_service
 from app.services import (
     codex_image,
@@ -39,6 +39,8 @@ from app.services import (
     voice,
 )
 from app.services import upload_post
+from app.services import scene_matcher
+from app.services import hook_card
 from app.services import state as sm
 from app.utils import file_security, utils
 from app.utils.subtitle_writer import staged_subtitle_file
@@ -724,6 +726,40 @@ def generate_subtitle(task_id, params, video_script, sub_maker, audio_file):
 
         os.replace(subtitle_path, final_subtitle_path)
         return final_subtitle_path
+
+
+
+def _match_anime_scenes(task_id, params, video_script, audio_duration, subtitle_path):
+    """Imagens de anime na ordem da narração (personagem citado = imagem dele).
+
+    Só atua com fonte local, um único vídeo e todas as imagens vindas de uma
+    coleção do banco de anime. Qualquer falha mantém a ordem original.
+    """
+    if (
+        params.video_source != "local"
+        or params.video_count != 1
+        or not config.app.get("anime_scene_matching", True)
+        or not params.video_materials
+    ):
+        return
+    try:
+        plan = scene_matcher.plan_scenes(
+            [m.url for m in params.video_materials],
+            video_script,
+            audio_duration,
+            params.video_clip_duration or 3,
+            subtitle_path=subtitle_path or "",
+        )
+    except Exception as exc:
+        logger.warning(f"anime scene matching failed, keeping order: {exc}")
+        return
+    if not plan:
+        return
+    params.video_materials = [
+        MaterialInfo(provider="local", url=path, duration=0) for path in plan
+    ]
+    params.video_concat_mode = VideoConcatMode.sequential
+    logger.info(f"anime scenes matched to narration: {len(plan)} blocks")
 
 
 def get_video_materials(
@@ -2039,6 +2075,13 @@ def _run_pipeline(
     sm.state.update_task(task_id, state=const.TASK_STATE_PROCESSING, progress=40)
 
     generation_progress.stage("materials")
+    _match_anime_scenes(task_id, params, video_script, audio_duration, subtitle_path)
+    if params.hook_card_enabled and not (params.hook_text or "").strip():
+        try:
+            params.hook_text = hook_card.make_hook_text(video_script)
+            logger.info(f"hook card text: {params.hook_text}")
+        except Exception as exc:
+            logger.warning(f"hook card text failed: {exc}")
     # 5. Get video materials
     downloaded_videos = get_video_materials(
         task_id,

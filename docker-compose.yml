@@ -6,21 +6,31 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        INSTALL_CLAUDE_CLI: "1"  # claude CLI para o provider claude_code (Opus)
     container_name: "moneyprinterturbo-webui"
     ports:
       - "8501:8501"  # aberta na rede de casa só para o Homer (Raspberry) checar /_stcore/health; o acesso externo vai pelo serviço tunnel
     command: [ "streamlit", "run", "./webui/Main.py", "--server.address=0.0.0.0", "--server.port=8501", "--browser.serverAddress=127.0.0.1", "--server.enableCORS=True", "--browser.gatherUsageStats=False", "--client.toolbarMode=minimal", "--logger.hideWelcomeMessage=True", "--server.showEmailPrompt=False" ]
     volumes: *common-volumes
+    environment:
+      # Token da assinatura Claude (`claude setup-token`), fica no .env fora do git.
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
     restart: always
   api:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        INSTALL_CLAUDE_CLI: "1"  # claude CLI para o provider claude_code (Opus)
     container_name: "moneyprinterturbo-api"
     ports:
       - "127.0.0.1:8080:8080"
     command: [ "python3", "main.py" ]
     volumes: *common-volumes
+    environment:
+      # Token da assinatura Claude (`claude setup-token`), fica no .env fora do git.
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
     restart: always
   # Publica a WebUI em video.ancalagon.com.br pelo túnel Cloudflare "pop-os"
   # (protegido pelo Access), sem passar pelo Raspberry. O token fica em .env

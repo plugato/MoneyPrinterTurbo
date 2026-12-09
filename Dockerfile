@@ -100,6 +100,22 @@ RUN export UV_HTTP_TIMEOUT=60 UV_HTTP_RETRIES=3; \
         install_python_dependencies; \
     fi
 
+# Opcional: instala o `claude` CLI para o provider claude_code (Opus/Sonnet pela
+# assinatura Claude). Ative com o build arg INSTALL_CLAUDE_CLI=1; a autenticação
+# vem de CLAUDE_CODE_OAUTH_TOKEN (gerado com `claude setup-token` no host).
+ARG INSTALL_CLAUDE_CLI=0
+ARG CLAUDE_CODE_VERSION=2.1.337
+ENV DISABLE_AUTOUPDATER=1
+RUN set -eu; \
+    if [ "$INSTALL_CLAUDE_CLI" = "1" ]; then \
+        apt-get update; \
+        apt-get install -y --no-install-recommends ca-certificates curl; \
+        curl -fsSL https://claude.ai/install.sh | bash -s "$CLAUDE_CODE_VERSION"; \
+        ln -sf "$HOME/.local/bin/claude" /usr/local/bin/claude; \
+        claude --version; \
+        rm -rf /var/lib/apt/lists/*; \
+    fi
+
 # Now copy the rest of the codebase into the image
 COPY . .
 

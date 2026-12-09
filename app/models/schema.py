@@ -167,6 +167,9 @@ class VideoParams(BaseModel):
     paragraph_number: int = Field(default=1, ge=1, le=10)
     video_script_prompt: str = Field(default="", max_length=2000)
     custom_system_prompt: str = Field(default="", max_length=8000)
+    # Cartela do gancho nos primeiros segundos; texto vazio = gerado do roteiro.
+    hook_card_enabled: bool = bool(config.ui.get("hook_card_enabled", False))
+    hook_text: str = Field(default="", max_length=200)
 
 
 class SubtitleRequest(BaseModel):

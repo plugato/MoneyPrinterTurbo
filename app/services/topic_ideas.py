@@ -1,0 +1,129 @@
+"""Ideias de temas para shorts de anime a partir do que está em alta no AniList.
+
+1. `trending_anime()` busca os animes em alta agora (AniList, sort TRENDING_DESC).
+2. `generate_ideas()` pede ao LLM configurado temas específicos com gancho,
+   prontos para colar no campo "Tema do vídeo".
+"""
+
+import json
+import re
+import urllib.request
+
+from loguru import logger
+
+from app.services import llm
+
+ANILIST_URL = "https://graphql.anilist.co"
+
+_TRENDING_QUERY = """query($n:Int){Page(perPage:$n){media(type:ANIME,sort:TRENDING_DESC,isAdult:false){
+ title{romaji english} genres status episodes seasonYear averageScore
+ description(asHtml:false)}}}"""
+
+_SEARCH_QUERY = """query($s:String){Page(perPage:1){media(search:$s,type:ANIME,sort:SEARCH_MATCH,isAdult:false){
+ title{romaji english} genres status episodes seasonYear averageScore
+ description(asHtml:false)}}}"""
+
+
+def _anilist(query: str, variables: dict) -> list[dict]:
+    req = urllib.request.Request(
+        ANILIST_URL,
+        data=json.dumps({"query": query, "variables": variables}).encode(),
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "Mozilla/5.0",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return json.load(resp)["data"]["Page"]["media"] or []
+
+
+def _simplify(m: dict) -> dict:
+    desc = re.sub(r"<[^>]+>", "", m.get("description") or "")
+    desc = re.sub(r"\s+", " ", desc).strip()
+    title = m.get("title") or {}
+    return {
+        "titulo": title.get("romaji") or title.get("english") or "",
+        "titulo_en": title.get("english") or "",
+        "generos": m.get("genres") or [],
+        "status": m.get("status") or "",
+        "ano": m.get("seasonYear"),
+        "nota": m.get("averageScore"),
+        "sinopse": desc[:400],
+    }
+
+
+def trending_anime(limit: int = 12) -> list[dict]:
+    """Animes em alta agora no AniList."""
+    return [_simplify(m) for m in _anilist(_TRENDING_QUERY, {"n": limit})]
+
+
+def search_anime(name: str) -> list[dict]:
+    return [_simplify(m) for m in _anilist(_SEARCH_QUERY, {"s": name})]
+
+
+def _build_prompt(animes: list[dict], count: int, language: str, focus: str) -> str:
+    catalog = "\n".join(
+        f"- {a['titulo']}"
+        + (f" ({a['titulo_en']})" if a["titulo_en"] and a["titulo_en"] != a["titulo"] else "")
+        + f" | {', '.join(a['generos'][:4])} | {a['status']} | {a['sinopse'][:250]}"
+        for a in animes
+    )
+    focus_line = f"\nFoco pedido pelo criador: {focus}\n" if focus else ""
+    return f"""Você é estrategista de um canal de YouTube Shorts/TikTok de anime e sabe o que viraliza.
+
+Animes em alta agora (AniList):
+{catalog}
+{focus_line}
+Crie {count} ideias de vídeo curto (30-45 s) que tenham alta chance de viralizar.
+Regras:
+- Cada ideia é sobre UM anime da lista (pode repetir os mais fortes).
+- Tema específico, nunca genérico: um detalhe escondido, teoria, comparação,
+  momento marcante, curiosidade de produção, ranking curto, "você percebeu...?".
+- Só fatos reais e verificáveis; nada inventado.
+- Varie os formatos entre as ideias.
+- Escreva em {language or "português do Brasil"}.
+
+Responda APENAS com JSON válido, sem texto antes ou depois, neste formato:
+[{{"anime": "título romaji exatamente como na lista", "tema": "tema do vídeo em uma frase", "gancho": "primeira frase do vídeo, até 12 palavras", "formato": "teoria|curiosidade|ranking|comparação|detalhe escondido|momento marcante", "por_que": "por que tende a viralizar, em poucas palavras"}}]"""
+
+
+def _parse(text: str) -> list[dict]:
+    text = llm._strip_code_fence(text or "").strip()
+    match = re.search(r"\[.*\]", text, re.S)
+    if not match:
+        raise ValueError("o modelo não devolveu uma lista de ideias")
+    data = json.loads(match.group(0))
+    ideas = []
+    for item in data:
+        if isinstance(item, dict) and item.get("tema"):
+            ideas.append({k: str(item.get(k) or "").strip() for k in
+                          ("anime", "tema", "gancho", "formato", "por_que")})
+    if not ideas:
+        raise ValueError("nenhuma ideia válida na resposta")
+    return ideas
+
+
+def generate_ideas(
+    count: int = 8,
+    language: str = "pt-BR",
+    focus: str = "",
+    anime: str = "",
+    app_config=None,
+) -> tuple[list[dict], list[dict]]:
+    """Retorna (ideias, animes usados). Com `anime`, gera só para esse anime."""
+    animes = search_anime(anime) if anime.strip() else trending_anime()
+    if not animes:
+        raise ValueError(f"não achei \"{anime}\" no AniList" if anime else "AniList sem resultados")
+    prompt = _build_prompt(animes, count, language, focus.strip())
+    last_error = None
+    for attempt in range(2):
+        response = llm._generate_response(prompt=prompt, app_config=app_config)
+        if isinstance(response, str) and response.startswith("Error: "):
+            raise ValueError(response)
+        try:
+            return _parse(response), animes
+        except (ValueError, json.JSONDecodeError) as exc:
+            last_error = exc
+            logger.warning(f"topic_ideas: resposta inválida (tentativa {attempt + 1}): {exc}")
+    raise ValueError(f"não consegui ler as ideias: {last_error}")

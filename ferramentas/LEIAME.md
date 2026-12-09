@@ -2,15 +2,28 @@
 
 Rodam **dentro do container** (`docker cp` + `docker exec moneyprinterturbo-api python ...`).
 
-- `anime_imagens.py`: baixa capas e personagens do AniList para cada tema e monta
-  quadros verticais 1080x1920 com fundo desfocado em `storage/local_videos/anime/<tema>/`.
-  Edite o dicionário `TEMAS` para novos animes. Gera `index.json` com a lista de imagens.
+- **Imagens de anime pela WebUI**: fonte de vídeo "Arquivo local" → painel
+  "🎌 Imagens de anime (AniList)". Digite o anime, clique em Baixar e depois em
+  "Usar esta coleção no vídeo". As imagens ficam em
+  `storage/local_videos/anime/<anime>/` (código em `app/services/anime_images.py`).
+  `anime_imagens.py "Nome do anime"` faz o mesmo pela linha de comando.
 - `youtube_upload.py lote.json`: publica vídeos prontos no YouTube via Upload-Post
   (perfil `default`, canal anime_shorts). `lote.json` = lista de
   `{"id": task_id, "title", "desc", "tags"}`. Público, não infantil.
 
-Para usar as imagens num vídeo: `video_source = "local"` e `video_materials` com
-`{"provider": "local", "url": "<caminho da imagem>"}` para cada imagem.
+## Sincronia e cartela do gancho
+- **Sincronizar imagens com a narração** (painel de anime, `anime_scene_matching`):
+  o Opus lê a legenda e escolhe a imagem de cada bloco de 3 s pelo nome do
+  personagem (`meta.json` da coleção). Só com 1 vídeo por vez. Código:
+  `app/services/scene_matcher.py`, chamado em `task._match_anime_scenes`.
+- **Cartela do gancho** (configurações de legenda, `hook_card_enabled`/`hook_text`):
+  texto grande com pop no topo durante a primeira frase; vazio = o Opus resume
+  a primeira frase. Código: `app/services/hook_card.py` + `video._add_hook_card`.
+
+## Roteiro (Opus)
+`llm_provider = "claude_code"` com `claude_code_model_name = "claude-opus-5-5"`
+(assinatura Claude, token `CLAUDE_CODE_OAUTH_TOKEN` no `.env` e no MySecrets).
+O prompt de sistema padrão da WebUI é o de `prompt_viral.md`.
 
 ## Voz
 `config.toml`: `voice_name = "gemini:Leda-Youthful"`, `gemini_tts_model_name =

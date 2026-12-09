@@ -43,6 +43,7 @@ from app.models.schema import (
     VideoTransitionMode,
 )
 from app.services import bgm as bgm_service
+from app.services import hook_card
 from app.services.utils import subtitle_shaping, video_effects
 from app.utils import file_security, logging_utils, utils
 from app.utils.subtitle_reader import moviepy_subtitles
@@ -1632,6 +1633,43 @@ def subtitle_font_supports_text(font_path: str, text: str) -> bool:
     return _subtitle_font_supports_sample(font_path, sample)
 
 
+
+def _add_hook_card(video_clip, params, hook_text, video_width, video_height, subtitle_path):
+    """Sobrepõe a cartela do gancho (pop + fade) no início do vídeo."""
+    font_path = file_security.resolve_path_within_directory(
+        utils.font_dir(), params.font_name or "STHeitiMedium.ttc"
+    )
+    duration = hook_card.DEFAULT_DURATION
+    if subtitle_path and os.path.exists(subtitle_path):
+        cues = moviepy_subtitles(subtitle_path)
+        if cues:
+            # Fica até o fim da primeira frase falada, entre 1,8 s e 3,5 s.
+            duration = min(3.5, max(1.8, float(cues[0][0][1])))
+    duration = min(duration, float(video_clip.duration))
+    rgba = hook_card.render_hook_image(
+        hook_text,
+        font_path,
+        video_width,
+        font_size=max(72, int(int(params.font_size or 60) * 1.15)),
+        accent_color=params.text_fore_color or "#FFE000",
+        stroke_color=params.stroke_color or "#000000",
+    )
+    card = ImageClip(rgba[:, :, :3])
+    card = card.with_mask(ImageClip(rgba[:, :, 3] / 255.0, is_mask=True))
+    card = card.with_start(0).with_duration(duration)
+    card = _apply_subtitle_spring_animation(card, duration)
+    fade = min(0.3, duration / 4)
+
+    def fade_out(get_frame, t):
+        frame = get_frame(t)
+        remaining = duration - t
+        return frame if remaining >= fade else frame * max(0.0, remaining / fade)
+
+    card = card.with_mask(card.mask.transform(fade_out))
+    card = card.with_position(("center", int(video_height * 0.07)))
+    return CompositeVideoClip([video_clip, card], bg_color=(0, 0, 0))
+
+
 def generate_video(
     video_path: str,
     audio_path: str,
@@ -1939,6 +1977,18 @@ def generate_video(
                 [video_clip, *text_clips], bg_color=(0, 0, 0)
             )
             clip_stack.callback(video_clip.close)
+
+        hook_text = (getattr(params, "hook_text", "") or "").strip()
+        if getattr(params, "hook_card_enabled", False) and hook_text:
+            try:
+                video_clip = _add_hook_card(
+                    video_clip, params, hook_text, video_width, video_height,
+                    subtitle_path,
+                )
+                clip_stack.callback(video_clip.close)
+            except Exception as exc:
+                # A cartela é um enfeite: se falhar, o vídeo sai sem ela.
+                logger.warning(f"hook card skipped: {exc}")
 
         bgm_enabled = bgm_service.should_use_bgm(
             params.bgm_type, params.bgm_volume
