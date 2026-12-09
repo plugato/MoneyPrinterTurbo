@@ -51,6 +51,43 @@ def _fmt_int(v) -> str:
         return "–"
 
 
+def _render_equipe(equipe: dict):
+    """Relatório da equipe de IA (pesquisador, editor, revisor)."""
+    if not equipe:
+        return
+    rev = equipe.get("revisao") or {}
+    pesquisa = equipe.get("pesquisa") or {}
+    if rev.get("nota_visual") is not None:
+        c1, c2, c3 = st.columns(3)
+        c1.metric("🎞️ Visual", f"{rev.get('nota_visual')}/10")
+        c2.metric("📝 Roteiro", f"{rev.get('nota_roteiro')}/10")
+        c3.metric("🔧 Cenas corrigidas", equipe.get("correcoes", 0))
+    with st.expander("🤖 Relatório da equipe de IA", expanded=bool(rev.get("cenas_erradas") or rev.get("fatos_duvidosos"))):
+        if rev.get("comentario"):
+            st.markdown(f"**Revisor:** {rev['comentario']}")
+        if rev.get("fatos_duvidosos"):
+            st.warning("Fatos para conferir: " + "; ".join(rev["fatos_duvidosos"]))
+        if rev.get("cenas_erradas"):
+            st.markdown("**Cenas que ainda podem melhorar:** " + "; ".join(
+                f"cena {c['cena']}: {c.get('problema', '')}" for c in rev["cenas_erradas"]))
+        if rev.get("erro") or rev.get("pulado"):
+            st.caption(f"Revisor não rodou: {rev.get('erro') or rev.get('pulado')}")
+        rot = equipe.get("roteiro") or {}
+        if rot.get("mudancas"):
+            st.markdown("**Revisor de roteiro corrigiu:**\n" + "\n".join(f"- {m}" for m in rot["mudancas"]))
+        if pesquisa.get("novos") or pesquisa.get("reais"):
+            st.markdown("**Pesquisador buscou:** " + ", ".join(
+                list(pesquisa.get("novos") or []) + [r["nome"] for r in pesquisa.get("reais") or []]))
+        if pesquisa.get("falhas"):
+            st.caption("Sem imagem encontrada: " + ", ".join(pesquisa["falhas"]))
+        inicial = equipe.get("revisao_inicial") or {}
+        if equipe.get("correcoes"):
+            st.caption(
+                f"1ª revisão: visual {inicial.get('nota_visual')}/10 com "
+                f"{len(inicial.get('cenas_erradas') or [])} cena(s) errada(s) → editor corrigiu e o vídeo foi remontado."
+            )
+
+
 counts = db.counts()
 cols = st.columns(6)
 cols[0].metric("💡 Ideias", counts.get(db.STATUS_IDEIA, 0))
@@ -159,6 +196,7 @@ with tabs[2]:
                 st.caption(f"🎬 {item['anime']} · pronto em {_when(item['atualizado_em'])}")
                 if (item.get("extra") or {}).get("voz_reserva"):
                     st.warning("Feito com a voz reserva (cota do Gemini acabou).")
+                _render_equipe((item.get("extra") or {}).get("equipe") or {})
                 titulo = st.text_input("Título", item["titulo"], key=f"tit_{item['id']}", max_chars=100) or ""
                 descricao = st.text_area("Descrição", item["descricao"], key=f"desc_{item['id']}", height=90) or ""
                 tags = st.text_input("Hashtags (separadas por espaço)", " ".join(item["tags"]),

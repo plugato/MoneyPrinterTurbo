@@ -7,14 +7,17 @@ narração pelo scene_matcher dentro do task.start.
 """
 
 import json
+import math
+import os
 import re
+import shutil
 import uuid
 
 from loguru import logger
 
 from app.config import config
 from app.models.schema import MaterialInfo, VideoParams
-from app.services import anime_images, llm
+from app.services import anime_images, llm, reviewer, scene_matcher, script_editor, video
 from app.services import state as sm
 from app.services import task as tm
 
@@ -122,10 +125,110 @@ Responda APENAS com JSON: {{"titulo": "...", "descricao": "...", "tags": ["...",
     }
 
 
+def rerender(task_dir: str, params: VideoParams, plan: dict) -> str:
+    """Remonta o vídeo com um novo plano de cenas, reaproveitando voz e legenda."""
+    materials = scene_matcher.plan_to_materials(plan)
+    pre = video.preprocess_video(
+        [MaterialInfo(provider="local", url=p) for p, _ in materials],
+        clip_duration=params.video_clip_duration,
+        image_motion=params.image_motion,
+        durations=[d for _, d in materials],
+    )
+    combined = os.path.join(task_dir, "combined-rev.mp4")
+    final_tmp = os.path.join(task_dir, "final-rev.mp4")
+    video.combine_videos(
+        combined, [m.url for m in pre], os.path.join(task_dir, "audio.mp3"),
+        video_aspect=params.video_aspect, video_fit_mode=params.video_fit_mode,
+        video_concat_mode="sequential", video_transition_mode=params.video_transition_mode,
+        max_clip_duration=math.ceil(max(d for _, d in materials)), threads=params.n_threads or 2,
+    )
+    video.generate_video(
+        combined, os.path.join(task_dir, "audio.mp3"), os.path.join(task_dir, "subtitle.srt"),
+        final_tmp, params,
+    )
+    final = os.path.join(task_dir, "final-1.mp4")
+    os.replace(final_tmp, final)
+    scene_matcher.save_plan(task_dir, plan)
+    return final
+
+
+def review_and_fix(task_id: str, params: VideoParams, video_path: str) -> dict:
+    """Revisor olha o vídeo; se houver cenas erradas, editor corrige e remonta."""
+    task_dir = os.path.dirname(video_path)
+    plan = scene_matcher.load_plan(task_dir)
+    if not plan:
+        return {}
+    equipe = {"pesquisa": plan.get("pesquisa") or {}}
+    try:
+        first = reviewer.review(video_path, plan)
+    except Exception as exc:
+        logger.warning(f"estudio: revisor falhou: {exc}")
+        return {**equipe, "revisao": {"erro": str(exc)[:300]}}
+    equipe["revisao_inicial"] = first
+    wrong = first.get("cenas_erradas") or []
+    if not wrong:
+        equipe["revisao"] = first
+        return equipe
+
+    new_plan = scene_matcher.replan(plan, reviewer.notes_for_editor(plan, first))
+    # Só as cenas apontadas podem mudar; o resto fica como o revisor aprovou.
+    flagged = {w["cena"] for w in wrong}
+    new_plan["cenas"] = [
+        novo if k in flagged else antigo
+        for k, (antigo, novo) in enumerate(zip(plan["cenas"], new_plan["cenas"]))
+    ]
+    if new_plan["cenas"] == plan["cenas"]:
+        equipe["revisao"] = first
+        return equipe
+    backup = video_path + ".v1"
+    shutil.copyfile(video_path, backup)
+    try:
+        rerender(task_dir, params, new_plan)
+        second = reviewer.review(video_path, new_plan)
+        worse = (second.get("nota_visual") or 0) < (first.get("nota_visual") or 0) or len(
+            second.get("cenas_erradas") or []
+        ) > len(wrong)
+        if worse:
+            logger.info("estudio: correção não melhorou; voltando para a primeira versão")
+            os.replace(backup, video_path)
+            scene_matcher.save_plan(task_dir, plan)
+            equipe["revisao"] = first
+            equipe["correcao_descartada"] = True
+        else:
+            equipe["correcoes"] = len(new_plan["cenas"]) - sum(
+                a == b for a, b in zip(plan["cenas"], new_plan["cenas"])
+            )
+            equipe["revisao"] = second
+    except Exception as exc:
+        logger.warning(f"estudio: correção falhou, mantendo a primeira versão: {exc}")
+        if os.path.isfile(backup):
+            os.replace(backup, video_path)
+        scene_matcher.save_plan(task_dir, plan)
+        equipe["revisao"] = first
+        equipe["erro_correcao"] = str(exc)[:300]
+    finally:
+        if os.path.isfile(backup):
+            os.remove(backup)
+    return equipe
+
+
 def produce(item: dict) -> dict:
     """Gera o vídeo do item. Retorna campos para gravar no banco."""
     task_id = f"estudio-{item['id']}-{uuid.uuid4().hex[:6]}"
-    result = tm.start(task_id, build_params(item))
+    params = build_params(item)
+    # Roteirista escreve, revisor de roteiro corrige; só então vem a narração.
+    rascunho = llm.generate_script(
+        video_subject=params.video_subject,
+        language=params.video_language,
+        paragraph_number=params.paragraph_number,
+        video_script_prompt=params.video_script_prompt,
+        custom_system_prompt=params.custom_system_prompt,
+    )
+    if not rascunho:
+        raise RuntimeError("o roteirista não conseguiu escrever o roteiro")
+    roteiro, revisao_roteiro = script_editor.review_script(rascunho, item["tema"], item.get("anime", ""))
+    params.video_script = roteiro
+    result = tm.start(task_id, params)
     used_backup = False
     if not (result or {}).get("videos"):
         error = _task_error(task_id)
@@ -133,13 +236,17 @@ def produce(item: dict) -> dict:
         if backup and _looks_like_tts_error(error):
             logger.warning(f"estudio: voz principal falhou ({error}); tentando voz reserva {backup}")
             task_id = f"estudio-{item['id']}-{uuid.uuid4().hex[:6]}"
-            result = tm.start(task_id, build_params(item, voice_name=backup))
+            params = build_params(item, voice_name=backup)
+            params.video_script = roteiro
+            result = tm.start(task_id, params)
             used_backup = True
         if not (result or {}).get("videos"):
             raise RuntimeError(_task_error(task_id))
 
     video_path = result["videos"][0]
     script = str(result.get("script") or "")
+    equipe = review_and_fix(task_id, params, video_path)
+    equipe["roteiro"] = {**revisao_roteiro, "rascunho": rascunho}
     meta = generate_metadata(item, script)
     return {
         "task_id": task_id,
@@ -148,5 +255,5 @@ def produce(item: dict) -> dict:
         "titulo": meta["titulo"],
         "descricao": meta["descricao"],
         "tags": meta["tags"],
-        "extra": {**(item.get("extra") or {}), "voz_reserva": used_backup},
+        "extra": {**(item.get("extra") or {}), "voz_reserva": used_backup, "equipe": equipe},
     }

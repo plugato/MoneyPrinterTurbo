@@ -749,6 +749,7 @@ def _match_anime_scenes(task_id, params, video_script, audio_duration, subtitle_
             audio_duration,
             params.video_clip_duration or 3,
             subtitle_path=subtitle_path or "",
+            task_dir=utils.task_dir(task_id),
         )
     except Exception as exc:
         logger.warning(f"anime scene matching failed, keeping order: {exc}")

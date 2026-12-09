@@ -49,3 +49,15 @@ piloto automático opcional. Código em `app/estudio/`, página em
   precisa do PC ligado.
 - A pauta recebe o resumo de desempenho (`publisher.performance_summary`) e a
   lista de temas já feitos, para melhorar e não repetir.
+
+## 🤖 Equipe de IA (cada vídeo do Estúdio)
+| Papel | O que faz | Código |
+|---|---|---|
+| Roteirista | escreve com o prompt viral | `llm.generate_script` |
+| Revisor de roteiro | corrige fatos, frases e gancho **antes** da voz | `app/services/script_editor.py` |
+| Narrador | voz (Gemini, reserva Edge) | `voice.py` |
+| Pesquisador | lista quem/o quê o roteiro cita e busca o que falta: personagem no AniList (vai para a coleção), coisa real na Wikipédia | `app/services/researcher.py` |
+| Editor | escolhe a imagem de cada cena (cenas = frases), salva `scenes.json` | `app/services/scene_matcher.py` |
+| Revisor visual | **olha** folhas de contato do vídeo (Claude com visão), aponta cenas erradas e dá notas; o editor corrige e o vídeo é remontado (sem nova voz) | `app/services/reviewer.py`, `claude_vision.py`, `estudio/producer.review_and_fix` |
+
+O relatório aparece na aba Revisão ("🤖 Relatório da equipe de IA").

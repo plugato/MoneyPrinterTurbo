@@ -1,11 +1,11 @@
-"""Sincroniza as imagens de anime com a narração.
+"""Editor: decide a imagem de cada cena do vídeo.
 
 O vídeo é dividido em cenas que acompanham as frases da narração (pela
-legenda .srt, ou por estimativa proporcional ao texto). Para cada cena e pedimos ao LLM qual imagem da coleção
-combina: personagem citado → imagem dele; sem personagem → capa ou alguém do
-mesmo contexto; algo real e específico (um ator, um lugar, uma obra) → imagem
-buscada na web (web_images). O resultado é a lista ordenada de imagens, um item por bloco,
-com a duração de cada cena, para montagem em modo sequencial.
+legenda .srt, ou por estimativa proporcional ao texto). O catálogo é a
+coleção do anime (incluindo os personagens que o pesquisador acabou de
+buscar) mais as imagens reais que ele encontrou. Para cada cena, o LLM
+escolhe a imagem: quem é citado aparece; sem citação, contexto ou capa.
+O plano fica em <tarefa>/scenes.json para o revisor conferir e corrigir.
 """
 
 import json
@@ -15,8 +15,10 @@ import re
 
 from loguru import logger
 
-from app.services import anime_images, llm, web_images
+from app.services import anime_images, llm, researcher
 from app.utils.subtitle_reader import moviepy_subtitles
+
+SCENES_FILE = "scenes.json"
 
 
 def collection_for_materials(paths: list[str]) -> str:
@@ -102,36 +104,89 @@ def _slots(cues, duration: float, clip_duration: float = TARGET_SCENE) -> list[d
     return slots
 
 
-def _build_prompt(images: list[dict], slots: list[dict], script: str) -> str:
-    catalog = "\n".join(
-        f"{i}: {img['tipo']} - {img['nome'] or '(sem nome)'}" for i, img in enumerate(images)
-    )
+def build_catalog(folder: str, reais: list[dict] | None = None) -> list[dict]:
+    catalog = [
+        {"caminho": m["caminho"], "tipo": m.get("tipo", ""), "nome": m.get("nome", "")}
+        for m in anime_images.collection_meta(folder)
+    ]
+    for r in reais or []:
+        catalog.append({"caminho": r["caminho"], "tipo": "real", "nome": r["nome"]})
+    return catalog
+
+
+def _build_prompt(catalog: list[dict], slots: list[dict], script: str, notes: str = "") -> str:
+    lista = "\n".join(f"{i}: {c['tipo']} - {c['nome'] or '(sem nome)'}" for i, c in enumerate(catalog))
     timeline = "\n".join(
-        f"bloco {s['bloco']} ({s['inicio']}-{s['fim']}s): {s['fala'] or '(sem fala)'}"
-        for s in slots
+        f"cena {s['bloco']} ({s['inicio']}-{s['fim']}s): {s['fala'] or '(sem fala)'}" for s in slots
     )
-    return f"""Você é editor de vídeos curtos de anime. Escolha a imagem de cada bloco do vídeo.
+    extra = f"\nCorreções pedidas pelo revisor (obedeça):\n{notes}\n" if notes else ""
+    return f"""Você é o editor de um short de anime. Escolha a imagem de cada cena.
 
 Roteiro completo:
 {script}
 
-Imagens disponíveis (número: tipo - nome do personagem ou do anime):
-{catalog}
+Imagens disponíveis (número: tipo - nome):
+{lista}
 
-Linha do tempo (o que está sendo falado em cada bloco):
+Cenas (o que está sendo falado em cada uma):
 {timeline}
+{extra}
+Regras, em ordem de prioridade:
+1. Se a cena cita alguém ou algo que tem imagem na lista (personagem, pessoa real, obra), USE essa imagem. Isso vale também para "ele/ela/o demônio dele" quando está claro de quem se fala.
+2. Se a cena continua falando de quem foi citado na cena anterior, mostre essa pessoa de novo ou alguém diretamente ligado a ela (ex.: o demônio dela, um parente citado).
+3. Sem ninguém citado: use a capa do anime ou um personagem ligado ao assunto. Nunca um personagem sem relação com o que está sendo dito.
+4. Evite a mesma imagem em cenas seguidas, a menos que a fala continue sobre a mesma pessoa e não haja outra imagem dela.
+5. A cena 0 é o gancho: a imagem mais impactante para o assunto.
 
-Regras:
-1. Se o bloco cita um personagem (nome, apelido ou "ela/ele" claramente referente a ele), use a imagem desse personagem.
-2. Se o bloco fala de algo REAL e ESPECÍFICO que não está nas imagens (uma pessoa real como um ator, dublador, autor ou músico; um lugar real; um filme, banda, música ou outra obra; um objeto ou criatura do folclore), peça uma busca na web: {{"busca": "título da página na Wikipédia em inglês", "contexto": "o que é, em 2 ou 3 palavras", "tipo": "real", "reserva": N}}. Ex.: {{"busca": "Ken Takakura", "contexto": "ator japonês", ...}}, {{"busca": "Project Serpo", "contexto": "teoria conspiratória", ...}}. Cuidado com nomes iguais aos de personagens: a busca é para a coisa REAL. N é a imagem da lista para usar se a busca falhar.
-3. Para um conceito visual genérico importante para entender a fala (ex.: "disco voador", "cemitério à noite"), use {{"busca": "termo em português", "tipo": "generico", "reserva": N}}.
-4. Use busca só quando ela realmente ajuda a entender o que está sendo dito; no máximo 1 em cada 3 blocos. O resto vem da lista.
-5. Se não cita ninguém nem nada específico, use uma capa ou o personagem do contexto mais próximo.
-6. Nunca repita a mesma imagem da lista em dois blocos seguidos; alterne com um personagem relacionado ou uma capa. Exceção: a mesma busca pode continuar no bloco seguinte (máx. 2 seguidos) se a fala ainda é sobre aquilo.
-7. O bloco 0 é o gancho: escolha a imagem mais impactante para o assunto.
+Responda APENAS com JSON: uma lista com {len(slots)} números (um por cena, na ordem)."""
 
-Responda APENAS com JSON: uma lista com {len(slots)} itens (um por bloco, na ordem), sem nenhum texto extra.
-Exemplo para 5 blocos: [3, 0, {{"busca": "Ken Takakura", "contexto": "ator japonês", "tipo": "real", "reserva": 2}}, 7, 3]"""
+
+def _ask_editor(catalog, slots, script, notes="", app_config=None) -> list[int]:
+    prompt = _build_prompt(catalog, slots, script, notes)
+    for attempt in range(2):
+        try:
+            response = llm._generate_response(prompt=prompt, app_config=app_config)
+            if isinstance(response, str) and response.startswith("Error: "):
+                raise ValueError(response)
+            match = re.search(r"\[[\d\s,]*\]", llm._strip_code_fence(response or ""))
+            if not match:
+                raise ValueError("resposta sem lista de números")
+            order = [i if 0 <= i < len(catalog) else 0 for i in json.loads(match.group(0))][: len(slots)]
+            while len(order) < len(slots):
+                order.append(order[-1] if order else 0)
+            return order
+        except Exception as exc:
+            logger.warning(f"editor: tentativa {attempt + 1} falhou: {exc}")
+    return []
+
+
+def save_plan(task_dir: str, plan: dict) -> None:
+    if task_dir:
+        with open(os.path.join(task_dir, SCENES_FILE), "w", encoding="utf-8") as fh:
+            json.dump(plan, fh, ensure_ascii=False, indent=1)
+
+
+def load_plan(task_dir: str) -> dict | None:
+    try:
+        with open(os.path.join(task_dir, SCENES_FILE), encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
+
+
+def plan_to_materials(plan: dict) -> list[tuple[str, float]]:
+    out = []
+    for cena in plan["cenas"]:
+        path = plan["catalogo"][cena["imagem"]]["caminho"]
+        out.append((path, round(max(1.0, cena["fim"] - cena["inicio"]), 2)))
+    return out
+
+
+def log_plan(plan: dict, who: str = "editor") -> None:
+    logger.info(
+        f"{who}: "
+        + " | ".join(f"{c['inicio']}s {plan['catalogo'][c['imagem']]['nome']}" for c in plan["cenas"])
+    )
 
 
 def plan_scenes(
@@ -141,15 +196,21 @@ def plan_scenes(
     clip_duration: float,
     subtitle_path: str = "",
     app_config=None,
+    anime: str = "",
+    task_dir: str = "",
 ) -> list[tuple[str, float]]:
-    """Lista ordenada de (imagem, duração da cena) ou [] se não der."""
+    """Pesquisa o que falta, planeja as cenas e salva o plano.
+
+    Retorna [(imagem, duração da cena)] ou [] se não der (ordem padrão).
+    """
     folder = collection_for_materials(image_paths)
     if not folder:
         return []
-    allowed = {os.path.abspath(p) for p in image_paths}
-    images = [m for m in anime_images.collection_meta(folder) if os.path.abspath(m["caminho"]) in allowed]
-    if len(images) < 2:
-        logger.info("scene_matcher: coleção sem metadados de personagem; mantendo a ordem padrão")
+    anime = anime or (anime_images.collection_meta(folder) or [{}])[0].get("nome", "")
+    pesquisa = researcher.research(script, anime, folder, app_config=app_config)
+    catalog = build_catalog(folder, pesquisa.get("reais"))
+    if len(catalog) < 2:
+        logger.info("editor: coleção sem metadados; mantendo a ordem padrão")
         return []
 
     cues = []
@@ -159,61 +220,27 @@ def plan_scenes(
         cues = _cues_from_script(script, audio_duration)
     slots = _slots(cues, float(audio_duration), float(clip_duration))
 
-    prompt = _build_prompt(images, slots, script)
-    for attempt in range(2):
-        try:
-            response = llm._generate_response(prompt=prompt, app_config=app_config)
-            if isinstance(response, str) and response.startswith("Error: "):
-                raise ValueError(response)
-            match = re.search(r"\[.*\]", llm._strip_code_fence(response or ""), re.S)
-            if not match:
-                raise ValueError("resposta sem lista")
-            raw = json.loads(match.group(0))
-            paths = _resolve(raw, images, slots)
-            return [
-                (path, round(max(1.0, slot["fim"] - slot["inicio"]), 2))
-                for path, slot in zip(paths, slots)
-            ]
-        except Exception as exc:
-            logger.warning(f"scene_matcher: tentativa {attempt + 1} falhou: {exc}")
-    return []
+    order = _ask_editor(catalog, slots, script, app_config=app_config)
+    if not order:
+        return []
+    plan = {
+        "anime": anime,
+        "roteiro": script,
+        "catalogo": catalog,
+        "cenas": [{**s, "imagem": i} for s, i in zip(slots, order)],
+        "pesquisa": pesquisa,
+    }
+    save_plan(task_dir, plan)
+    log_plan(plan)
+    return plan_to_materials(plan)
 
 
-def _resolve(raw: list, images: list[dict], slots: list[dict]) -> list[str]:
-    """Troca buscas por imagens baixadas (ou pela reserva) e evita repetições."""
-    raw = list(raw)[: len(slots)]
-    while len(raw) < len(slots):
-        raw.append(raw[-1] if raw else 0)
-    fetched: dict[tuple, str] = {}
-    entries = []  # (caminho, rótulo)
-    for item in raw:
-        if isinstance(item, dict) and item.get("busca"):
-            key = (str(item["busca"]).strip(), item.get("tipo") or "real", str(item.get("contexto") or "").strip())
-            if key not in fetched:
-                try:
-                    fetched[key] = web_images.fetch(key[0], key[1], key[2])
-                except Exception as exc:
-                    logger.warning(f"scene_matcher: busca '{key[0]}' falhou: {exc}")
-                    fetched[key] = ""
-            if fetched[key]:
-                entries.append((fetched[key], f"🌐 {key[0]}"))
-                continue
-            item = item.get("reserva", 0)
-        idx = item if isinstance(item, int) and 0 <= item < len(images) else 0
-        entries.append((images[idx]["caminho"], images[idx]["nome"]))
-
-    # Mesma imagem em blocos seguidos: troca por outra da coleção (imagem da web pode ficar 2 blocos).
-    web_root = web_images.web_dir()
-    for k in range(1, len(entries)):
-        is_web = entries[k][0].startswith(web_root)
-        repeated = entries[k][0] == entries[k - 1][0]
-        third_web = is_web and k >= 2 and entries[k][0] == entries[k - 2][0]
-        if repeated and (not is_web or third_web) and len(images) > 1:
-            near = {e[0] for e in entries[max(0, k - 2): k + 2]}
-            alt = next((m for m in images if m["caminho"] not in near), images[0])
-            entries[k] = (alt["caminho"], alt["nome"])
-    logger.info(
-        "scene_matcher: "
-        + " | ".join(f"{s['inicio']}s {label}" for s, (_, label) in zip(slots, entries))
-    )
-    return [path for path, _ in entries]
+def replan(plan: dict, notes: str, app_config=None) -> dict:
+    """Editor refaz o plano seguindo as correções do revisor."""
+    slots = [{k: c[k] for k in ("bloco", "inicio", "fim", "fala")} for c in plan["cenas"]]
+    order = _ask_editor(plan["catalogo"], slots, plan["roteiro"], notes=notes, app_config=app_config)
+    if not order:
+        return plan
+    new = {**plan, "cenas": [{**s, "imagem": i} for s, i in zip(slots, order)]}
+    log_plan(new, "editor (correção)")
+    return new
