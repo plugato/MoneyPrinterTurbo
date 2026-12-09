@@ -2173,7 +2173,8 @@ def render_image_zoom_video(
 
 
 def preprocess_video(
-    materials: List[MaterialInfo], clip_duration=4, image_motion: ImageMotion = ImageMotion.zoom
+    materials: List[MaterialInfo], clip_duration=4, image_motion: ImageMotion = ImageMotion.zoom,
+    durations: List[float] | None = None,
 ):
     # WebUI 在某些二次生成场景下可能传入空素材列表，这里直接返回空结果，避免抛出 NoneType 异常。
     if not materials:
@@ -2183,9 +2184,13 @@ def preprocess_video(
     valid_materials = []
     local_videos_dir = utils.storage_dir("local_videos", create=True)
 
-    for material in materials:
+    for index, material in enumerate(materials):
         if not material.url:
             continue
+        # Duração própria desta imagem (cenas no ritmo das frases), se houver.
+        material_duration = clip_duration
+        if durations and index < len(durations) and durations[index] > 0:
+            material_duration = durations[index]
 
         try:
             material_source_path = file_security.resolve_path_within_directory(
@@ -2244,7 +2249,7 @@ def preprocess_video(
                 # 用于导出的图片片段。
                 close_clip(clip)
                 video_file = render_image_zoom_video(
-                    material_source_path, clip_duration, image_motion=image_motion
+                    material_source_path, material_duration, image_motion=image_motion
                 )
                 material.url = video_file
                 logger.success(f"image processed: {video_file}")

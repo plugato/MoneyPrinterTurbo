@@ -756,10 +756,16 @@ def _match_anime_scenes(task_id, params, video_script, audio_duration, subtitle_
     if not plan:
         return
     params.video_materials = [
-        MaterialInfo(provider="local", url=path, duration=0) for path in plan
+        MaterialInfo(provider="local", url=path, duration=0) for path, _ in plan
     ]
+    params.scene_durations = [duration for _, duration in plan]
+    # Cada cena precisa caber inteira num corte, senão o modo sequencial
+    # embaralharia os pedaços das cenas mais longas.
+    params.video_clip_duration = max(
+        params.video_clip_duration or 1, math.ceil(max(params.scene_durations))
+    )
     params.video_concat_mode = VideoConcatMode.sequential
-    logger.info(f"anime scenes matched to narration: {len(plan)} blocks")
+    logger.info(f"anime scenes matched to narration: {len(plan)} scenes")
 
 
 def get_video_materials(
@@ -777,6 +783,7 @@ def get_video_materials(
             materials=params.video_materials,
             clip_duration=params.video_clip_duration,
             image_motion=params.image_motion,
+            durations=params.scene_durations or None,
         )
         if not materials:
             _mark_task_failed(

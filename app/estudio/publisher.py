@@ -9,6 +9,7 @@ Horários, fuso e plataformas ficam em storage/estudio/settings.json
 
 import json
 import os
+import uuid
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -114,11 +115,8 @@ def _hashtags(tags: list[str]) -> str:
     return " ".join(f"#{t}" for t in tags if t)
 
 
-def schedule(item: dict, when: str | None = None) -> dict:
-    """Sobe o vídeo e agenda. Retorna campos para gravar no banco."""
-    if not os.path.isfile(item["video_path"]):
-        raise PublishError("arquivo do vídeo não existe mais")
-    when = when or next_free_slot()
+def _form(item: dict) -> list[tuple[str, str]]:
+    """Campos do envio (iguais para agendar e para lançar agora)."""
     tags = item.get("tags") or []
     descricao = f"{item['descricao']}\n\n{_hashtags(tags)}".strip()
     plats = platforms()
@@ -126,8 +124,6 @@ def schedule(item: dict, when: str | None = None) -> dict:
         ("user", _user()),
         ("title", item["titulo"][:100]),
         ("description", descricao),
-        ("scheduled_date", when),
-        ("timezone", str(tz())),
         ("external_id", f"estudio-{item['id']}"),
     ]
     data += [("platform[]", p) for p in plats]
@@ -147,17 +143,53 @@ def schedule(item: dict, when: str | None = None) -> dict:
             ("media_type", "REELS"),
             ("share_to_feed", "true"),
         ]
+    return data
+
+
+def _post_video(item: dict, extra_fields: list[tuple[str, str]]) -> dict:
+    if not os.path.isfile(item["video_path"]):
+        raise PublishError("arquivo do vídeo não existe mais")
     with open(item["video_path"], "rb") as fh:
         resp = requests.post(
-            f"{API}/api/upload", headers=_headers(), data=data,
+            f"{API}/api/upload", headers=_headers(), data=_form(item) + extra_fields,
             files={"video": fh}, timeout=600,
         )
-    result = _check(resp)
+    return _check(resp)
+
+
+def schedule(item: dict, when: str | None = None) -> dict:
+    """Sobe o vídeo e agenda. Retorna campos para gravar no banco."""
+    when = when or next_free_slot()
+    result = _post_video(item, [("scheduled_date", when), ("timezone", str(tz()))])
     job_id = result.get("job_id") or ""
     if not job_id:
         raise PublishError(f"agendamento sem job_id: {json.dumps(result)[:300]}")
     logger.info(f"estudio: #{item['id']} agendado para {when} (job {job_id})")
     return {"status": db.STATUS_AGENDADO, "agendado_para": when, "job_id": job_id, "erro": ""}
+
+
+def publish_now(item: dict) -> None:
+    """Cancela o agendamento (créditos voltam) e publica imediatamente.
+
+    O Upload-Post não tem "publicar agora" para um job agendado, então o
+    vídeo é enviado de novo sem data. O item continua "agendado" com o
+    horário de agora; o sync_published marca como publicado quando sair.
+    """
+    if item.get("job_id"):
+        resp = requests.delete(
+            f"{API}/api/uploadposts/schedule/{item['job_id']}", headers=_headers(), timeout=60
+        )
+        if resp.status_code != 404:
+            _check(resp)
+        db.update(item["id"], job_id="")
+    request_id = str(uuid.uuid4())
+    _post_video(item, [("async_upload", "true"), ("request_id", request_id)])
+    now = datetime.now(tz()).strftime("%Y-%m-%dT%H:%M:00")
+    extra = dict(item.get("extra") or {})
+    extra["request_id"] = request_id
+    extra["lancado_agora"] = True
+    db.update(item["id"], status=db.STATUS_AGENDADO, agendado_para=now, job_id="", extra=extra)
+    logger.info(f"estudio: #{item['id']} lançado agora (request {request_id})")
 
 
 def cancel(item: dict) -> None:

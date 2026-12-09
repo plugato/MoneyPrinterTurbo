@@ -202,7 +202,20 @@ with tabs[3]:
             dia_atual = dia
             st.subheader(_slot_label(item["agendado_para"]).rsplit(" às", 1)[0])
         with st.container(border=True):
-            col_t, col_h, col_b = st.columns([6, 3, 3], vertical_alignment="center")
+            col_t, col_now, col_h, col_b = st.columns([5, 2, 2, 2], vertical_alignment="center")
+            if item.get("job_id"):
+                with col_now.popover("🚀 Lançar agora", width="stretch"):
+                    st.write("Publicar **agora** no " + " e ".join(publisher.platforms()) + "?")
+                    if st.button("Sim, publicar agora", key=f"now_{item['id']}", type="primary"):
+                        with st.spinner("Enviando..."):
+                            try:
+                                publisher.publish_now(item)
+                                st.toast("Enviado! Aparece em Publicados em alguns minutos.")
+                                st.rerun()
+                            except Exception as exc:
+                                st.error(str(exc))
+            else:
+                col_now.caption("🚀 Enviando...")
             col_t.markdown(f"🕒 **{item['agendado_para'][11:16]}** · {item['titulo']}  \n🎬 *{item['anime']}*")
             with col_h.popover("✏️ Mudar horário", width="stretch"):
                 atual = datetime.fromisoformat(item["agendado_para"])

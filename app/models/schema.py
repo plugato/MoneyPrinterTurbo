@@ -172,6 +172,9 @@ class VideoParams(BaseModel):
     hook_text: str = Field(default="", max_length=200)
     # Não publicar automaticamente ao terminar (usado pelo Estúdio).
     skip_auto_upload: bool = False
+    # Duração (s) de cada material local, na mesma ordem de video_materials.
+    # Preenchido pela sincronia de cenas para cortar no ritmo das frases.
+    scene_durations: List[float] = Field(default_factory=list)
 
 
 class SubtitleRequest(BaseModel):

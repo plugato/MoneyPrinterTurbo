@@ -1,12 +1,11 @@
 """Sincroniza as imagens de anime com a narração.
 
-O vídeo é dividido em blocos de `clip_duration` segundos. Para cada bloco,
-pegamos o trecho da narração falado naquele momento (pela legenda .srt, ou por
-estimativa proporcional ao texto) e pedimos ao LLM qual imagem da coleção
+O vídeo é dividido em cenas que acompanham as frases da narração (pela
+legenda .srt, ou por estimativa proporcional ao texto). Para cada cena e pedimos ao LLM qual imagem da coleção
 combina: personagem citado → imagem dele; sem personagem → capa ou alguém do
 mesmo contexto; algo real e específico (um ator, um lugar, uma obra) → imagem
 buscada na web (web_images). O resultado é a lista ordenada de imagens, um item por bloco,
-para montagem em modo sequencial.
+com a duração de cada cena, para montagem em modo sequencial.
 """
 
 import json
@@ -45,15 +44,61 @@ def _cues_from_script(script: str, duration: float) -> list[tuple[float, float, 
     return cues
 
 
-def _slots(cues, duration: float, clip_duration: float) -> list[dict]:
-    n = max(1, math.ceil(duration / clip_duration))
+MIN_SCENE = 1.6   # cena mais curta (s)
+TARGET_SCENE = 3.0
+MAX_SCENE = 4.5   # frases mais longas são divididas em cenas iguais
+
+
+def _slots(cues, duration: float, clip_duration: float = TARGET_SCENE) -> list[dict]:
+    """Cenas que começam e terminam junto com as frases da narração.
+
+    Legenda por frase (Gemini): cada frase vira uma cena; frases curtas se
+    juntam à seguinte e frases longas são divididas. Legenda palavra por
+    palavra: as palavras são agrupadas até uma pontuação ou ~3 s.
+    """
+    target = max(MIN_SCENE, float(clip_duration or TARGET_SCENE))
+    groups, cur = [], None
+    for start, end, text in cues:
+        short_phrase = (end - start) < MIN_SCENE and (end - start) >= 0.9
+        if cur is None and short_phrase and groups and end - groups[-1][0] <= MAX_SCENE + 0.5:
+            # Trecho curto (ex.: "calado e corajoso") fecha a frase anterior.
+            groups[-1][1], groups[-1][2] = end, f"{groups[-1][2]} {text.strip()}"
+            continue
+        if cur is None:
+            cur = [start, end, text.strip()]
+        else:
+            cur[1], cur[2] = end, f"{cur[2]} {text.strip()}".strip()
+        length = cur[1] - cur[0]
+        phrase_cue = (end - start) >= 0.9
+        punct = text.strip()[-1:] in ".!?…,;:"
+        if length >= MIN_SCENE and (phrase_cue or punct or length >= target):
+            groups.append(cur)
+            cur = None
+    if cur is not None:
+        if groups and cur[1] - cur[0] < MIN_SCENE:
+            groups[-1][1], groups[-1][2] = cur[1], f"{groups[-1][2]} {cur[2]}"
+        else:
+            groups.append(cur)
+    if not groups:
+        groups = [[0.0, duration, ""]]
+
+    # Contíguas do 0 até o fim do áudio (+ folga), sem buracos.
+    groups[0][0] = 0.0
+    for prev, nxt in zip(groups, groups[1:]):
+        nxt[0] = prev[1]
+    groups[-1][1] = max(groups[-1][1], duration) + 0.3
+
     slots = []
-    for k in range(n):
-        a, b = k * clip_duration, min((k + 1) * clip_duration, duration)
-        text = " ".join(
-            t for (s, e, t) in cues if s < b and e > a
-        ).strip()
-        slots.append({"bloco": k, "inicio": round(a, 1), "fim": round(b, 1), "fala": text})
+    for start, end, text in groups:
+        parts = max(1, math.ceil((end - start) / MAX_SCENE)) if end - start > MAX_SCENE else 1
+        step = (end - start) / parts
+        for p in range(parts):
+            slots.append({
+                "bloco": len(slots),
+                "inicio": round(start + p * step, 2),
+                "fim": round(start + (p + 1) * step, 2),
+                "fala": text + (" (continuação)" if p else ""),
+            })
     return slots
 
 
@@ -96,8 +141,8 @@ def plan_scenes(
     clip_duration: float,
     subtitle_path: str = "",
     app_config=None,
-) -> list[str]:
-    """Retorna a lista ordenada de imagens (uma por bloco) ou [] se não der."""
+) -> list[tuple[str, float]]:
+    """Lista ordenada de (imagem, duração da cena) ou [] se não der."""
     folder = collection_for_materials(image_paths)
     if not folder:
         return []
@@ -124,7 +169,11 @@ def plan_scenes(
             if not match:
                 raise ValueError("resposta sem lista")
             raw = json.loads(match.group(0))
-            return _resolve(raw, images, slots)
+            paths = _resolve(raw, images, slots)
+            return [
+                (path, round(max(1.0, slot["fim"] - slot["inicio"]), 2))
+                for path, slot in zip(paths, slots)
+            ]
         except Exception as exc:
             logger.warning(f"scene_matcher: tentativa {attempt + 1} falhou: {exc}")
     return []
