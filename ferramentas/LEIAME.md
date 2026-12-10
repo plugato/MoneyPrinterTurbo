@@ -71,3 +71,16 @@ refeita no modelo local `qwen3-8b-32k` do Ollama do PC. Configuração em
 O serviço `ollama-bridge` do compose liga os contêineres ao Ollama (que só
 escuta em 127.0.0.1) sem expor a porta na rede local. O revisor visual não tem
 reserva: o qwen3 não lê imagens.
+
+## Publicação direta (sem Upload-Post)
+
+Estúdio › aba **🔗 Contas**: escolha "Direto" e conecte as contas (o passo a
+passo está na própria aba).
+- **YouTube** (YouTube Data API v3): o vídeo sobe no agendamento como privado
+  com `publishAt`; o YouTube publica no horário. Projetos novos do Google
+  Cloud ficam com vídeos privados até a auditoria da API ser aprovada.
+- **Instagram** (API do Instagram com login do Instagram): a API não agenda;
+  o worker publica no horário (upload direto do arquivo). Token de 60 dias,
+  renovado sozinho.
+- Chaves em `storage/estudio/contas.json` (fora do git). Itens já agendados
+  pelo Upload-Post continuam nele.

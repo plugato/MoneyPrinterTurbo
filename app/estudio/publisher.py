@@ -1,7 +1,9 @@
-"""Agendamento e métricas do Estúdio via Upload-Post.
+"""Agendamento e métricas do Estúdio.
 
-O vídeo sobe no momento do agendamento e o Upload-Post publica sozinho no
-horário marcado (o PC não precisa estar ligado nessa hora).
+Dois destinos (settings "destino"):
+- "direto" (padrão): APIs oficiais do YouTube e do Instagram (app/estudio/direct.py);
+- "upload_post": o vídeo sobe no agendamento e o Upload-Post publica no horário.
+Itens agendados por um destino continuam nele (job_id == "direto" marca o direto).
 
 Horários, fuso e plataformas ficam em storage/estudio/settings.json
 (app/estudio/settings.py), editáveis na aba Piloto automático.
@@ -17,13 +19,15 @@ import requests
 from loguru import logger
 
 from app.config import config
-from app.estudio import db, settings
+from app.estudio import db, direct, settings
 
 API = "https://api.upload-post.com"
 DEFAULT_SLOTS = ["12:00", "19:00"]
 DEFAULT_TZ = "America/Sao_Paulo"
 DEFAULT_PLATFORMS = ["youtube", "instagram"]
 MIN_LEAD = timedelta(minutes=20)
+DIRECT_JOB = "direto"
+RETRY_SCHEDULE_AFTER = timedelta(minutes=30)
 
 
 class PublishError(RuntimeError):
@@ -49,6 +53,14 @@ def tz() -> ZoneInfo:
 
 def platforms() -> list[str]:
     return list(settings.load().get("plataformas") or DEFAULT_PLATFORMS)
+
+
+def destino() -> str:
+    return settings.load().get("destino") or "direto"
+
+
+def _is_direct(item: dict) -> bool:
+    return item.get("job_id") == DIRECT_JOB
 
 
 def _key() -> str:
@@ -160,6 +172,15 @@ def _post_video(item: dict, extra_fields: list[tuple[str, str]]) -> dict:
 def schedule(item: dict, when: str | None = None) -> dict:
     """Sobe o vídeo e agenda. Retorna campos para gravar no banco."""
     when = when or next_free_slot()
+    if destino() == "direto":
+        state = direct.schedule(item, _parse_local(when), platforms())
+        extra = dict(item.get("extra") or {})
+        extra.pop("erro_agendamento", None)
+        extra.pop("erro_agendamento_em", None)
+        extra["direto"] = state
+        logger.info(f"estudio: #{item['id']} agendado para {when} (direto: {', '.join(state)})")
+        return {"status": db.STATUS_AGENDADO, "agendado_para": when, "job_id": DIRECT_JOB,
+                "erro": "", "extra": extra}
     result = _post_video(item, [("scheduled_date", when), ("timezone", str(tz()))])
     job_id = result.get("job_id") or ""
     if not job_id:
@@ -174,7 +195,15 @@ def publish_now(item: dict) -> None:
     O Upload-Post não tem "publicar agora" para um job agendado, então o
     vídeo é enviado de novo sem data. O item continua "agendado" com o
     horário de agora; o sync_published marca como publicado quando sair.
+    No destino direto, o worker publica em segundos (lancar_agora).
     """
+    if _is_direct(item):
+        extra = dict(item.get("extra") or {})
+        extra["lancar_agora"] = True
+        now = datetime.now(tz()).strftime("%Y-%m-%dT%H:%M:00")
+        db.update(item["id"], agendado_para=now, extra=extra)
+        logger.info(f"estudio: #{item['id']} marcado para lançar agora (direto)")
+        return
     if item.get("job_id"):
         resp = requests.delete(
             f"{API}/api/uploadposts/schedule/{item['job_id']}", headers=_headers(), timeout=60
@@ -193,6 +222,13 @@ def publish_now(item: dict) -> None:
 
 
 def cancel(item: dict) -> None:
+    if _is_direct(item):
+        direct.cancel(item)
+        extra = dict(item.get("extra") or {})
+        extra.pop("direto", None)
+        extra.pop("lancar_agora", None)
+        db.update(item["id"], status=db.STATUS_APROVADO, job_id="", agendado_para="", extra=extra)
+        return
     if item.get("job_id"):
         resp = requests.delete(
             f"{API}/api/uploadposts/schedule/{item['job_id']}", headers=_headers(), timeout=60
@@ -203,6 +239,10 @@ def cancel(item: dict) -> None:
 
 
 def reschedule(item: dict, when: str) -> None:
+    if _is_direct(item):
+        direct.reschedule(item, _parse_local(when))
+        db.update(item["id"], agendado_para=when)
+        return
     resp = requests.patch(
         f"{API}/api/uploadposts/schedule/{item['job_id']}",
         headers=_headers(),
@@ -216,7 +256,11 @@ def reschedule(item: dict, when: str) -> None:
 def schedule_approved(limit: int = 4) -> int:
     """Agenda os aprovados (mais antigos primeiro). Usado pelo worker."""
     done = 0
+    now = datetime.now(tz())
     for item in db.list_by_status(db.STATUS_APROVADO, order="atualizado_em")[:limit]:
+        last = (item.get("extra") or {}).get("erro_agendamento_em")
+        if last and now - datetime.fromisoformat(last) < RETRY_SCHEDULE_AFTER:
+            continue  # não gastar cota repetindo o mesmo erro a cada volta
         try:
             db.update(item["id"], **schedule(item))
             done += 1
@@ -224,6 +268,7 @@ def schedule_approved(limit: int = 4) -> int:
             logger.error(f"estudio: falha ao agendar #{item['id']}: {exc}")
             extra = dict(item.get("extra") or {})
             extra["erro_agendamento"] = str(exc)[:500]
+            extra["erro_agendamento_em"] = now.isoformat(timespec="seconds")
             db.update(item["id"], extra=extra)
     return done
 
@@ -234,11 +279,39 @@ def _get(path: str, **params) -> dict:
     return _check(resp)
 
 
+def publish_due() -> int:
+    """Destino direto: publica o que venceu. Só o worker chama (evita duplicar)."""
+    done = 0
+    now = datetime.now(tz())
+    for item in db.list_by_status(db.STATUS_AGENDADO, order="agendado_para"):
+        if not _is_direct(item):
+            continue
+        force = bool((item.get("extra") or {}).get("lancar_agora"))
+        when = _parse_local(item["agendado_para"])
+        if not force and when and when > now:
+            continue
+        try:
+            direct.publish_due(item, force=force)
+            done += 1
+        except Exception as exc:
+            logger.error(f"estudio: publicação direta de #{item['id']} falhou: {exc}")
+    return done
+
+
+def refresh_tokens() -> None:
+    try:
+        direct.instagram_refresh_token()
+    except Exception as exc:
+        logger.warning(f"estudio: não deu para renovar o token do Instagram: {exc}")
+
+
 def sync_published() -> int:
-    """Marca como publicado o que já saiu e guarda links e request_id."""
+    """Upload-Post: marca como publicado o que já saiu e guarda links e request_id."""
     changed = 0
     now = datetime.now(tz())
     for item in db.list_by_status(db.STATUS_AGENDADO):
+        if _is_direct(item):
+            continue
         when = _parse_local(item["agendado_para"])
         if when and when > now:
             continue
@@ -267,7 +340,12 @@ def refresh_post_metrics(max_items: int = 30) -> int:
     """Atualiza as métricas por vídeo publicado (guardadas em extra.metricas)."""
     done = 0
     items = db.list_by_status(db.STATUS_PUBLICADO, order="atualizado_em")[:max_items]
+    diretos = [i for i in items if (i.get("extra") or {}).get("direto")]
+    if diretos:
+        done += direct.refresh_metrics(diretos)
     for item in items:
+        if (item.get("extra") or {}).get("direto"):
+            continue
         rid = (item.get("extra") or {}).get("request_id")
         if not rid:
             continue
@@ -292,6 +370,8 @@ def refresh_post_metrics(max_items: int = 30) -> int:
 
 
 def account_analytics() -> dict:
+    if destino() == "direto":
+        return direct.account_analytics(platforms(), db.list_by_status(db.STATUS_PUBLICADO))
     return _get(f"/api/analytics/{_user()}", platforms=",".join(platforms()))
 
 

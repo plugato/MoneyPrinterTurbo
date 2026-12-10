@@ -7,10 +7,12 @@ Roda no container `estudio-worker` (docker-compose.yml). Em cada volta:
 2. agenda os vídeos aprovados no próximo horário livre;
 3. confere o que já foi publicado e atualiza métricas (de hora em hora);
 4. produz o próximo vídeo da fila.
+Os passos 1-3 rodam numa thread própria, sem esperar a produção (passo 4).
 Ao iniciar, devolve para a fila o que ficou "produzindo" de uma execução
 interrompida.
 """
 
+import threading
 import time
 import traceback
 
@@ -46,6 +48,7 @@ def housekeeping() -> None:
     """Tarefas rápidas que não devem esperar uma produção de 5 minutos."""
     autopilot.run_if_due()
     publisher.schedule_approved()
+    publisher.publish_due()
     now = time.time()
     if now - _last["sync"] > SYNC_EVERY:
         _last["sync"] = now
@@ -53,6 +56,18 @@ def housekeeping() -> None:
     if now - _last["metrics"] > METRICS_EVERY:
         _last["metrics"] = now
         publisher.refresh_post_metrics()
+        publisher.refresh_tokens()
+
+
+def _housekeeping_loop():
+    """Roda em paralelo à produção: publicar no horário não espera um vídeo de 5 min."""
+    while True:
+        _heartbeat()
+        try:
+            housekeeping()
+        except Exception as exc:
+            logger.error(f"estudio: erro nas tarefas periódicas: {exc}")
+        time.sleep(POLL_SECONDS)
 
 
 def _heartbeat():
@@ -69,12 +84,8 @@ def main():
     if back:
         logger.info(f"estudio: {back} item(ns) interrompido(s) voltaram para a fila")
     logger.info("estudio: worker no ar")
+    threading.Thread(target=_housekeeping_loop, name="estudio-housekeeping", daemon=True).start()
     while True:
-        _heartbeat()
-        try:
-            housekeeping()
-        except Exception as exc:
-            logger.error(f"estudio: erro nas tarefas periódicas: {exc}")
         try:
             if not produce_next():
                 time.sleep(POLL_SECONDS)

@@ -2,7 +2,7 @@
 
 A produção, o agendamento e o piloto automático rodam no container
 `estudio-worker`; esta página lê e grava no banco do Estúdio
-(app/estudio/db.py) e consulta o Upload-Post para métricas.
+(app/estudio/db.py) e consulta as plataformas para métricas.
 """
 
 import os
@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta
 import pandas as pd
 import streamlit as st
 
-from app.estudio import autopilot, db, publisher
+from app.estudio import autopilot, db, direct, publisher, settings
 
 st.set_page_config(page_title="Estúdio", page_icon="🎬", layout="wide")
 
@@ -102,7 +102,14 @@ if not _worker_alive():
         "Produção, agendamento e piloto automático só andam com ele ligado."
     )
 
-tabs = st.tabs(["💡 Pauta", "⏳ Produção", "👀 Revisão", "📅 Agenda", "📈 Resultados", "🤖 Piloto automático"])
+tabs = st.tabs(["💡 Pauta", "⏳ Produção", "👀 Revisão", "📅 Agenda", "📈 Resultados",
+                "🤖 Piloto automático", "🔗 Contas"])
+
+if publisher.destino() == "direto":
+    _faltam = [n for n, ok in (("YouTube", direct.youtube_ready()), ("Instagram", direct.instagram_ready()))
+               if n.lower() in publisher.platforms() and not ok]
+    if _faltam:
+        st.info(f"Conecte {' e '.join(_faltam)} na aba 🔗 Contas para os vídeos aprovados serem agendados.")
 
 # --------------------------------------------------------------------- Pauta
 with tabs[0]:
@@ -249,12 +256,22 @@ with tabs[3]:
                             try:
                                 publisher.publish_now(item)
                                 st.toast("Enviado! Aparece em Publicados em alguns minutos.")
+                                time.sleep(0.5)
                                 st.rerun()
                             except Exception as exc:
                                 st.error(str(exc))
             else:
                 col_now.caption("🚀 Enviando...")
             col_t.markdown(f"🕒 **{item['agendado_para'][11:16]}** · {item['titulo']}  \n🎬 *{item['anime']}*")
+            _estado = (item.get("extra") or {}).get("direto") or {}
+            if _estado:
+                _icones = {"agendado": "🕒", "pendente": "⏳", "publicado": "✅", "erro": "❌"}
+                col_t.caption(" · ".join(
+                    f"{_icones.get(v.get('estado'), '•')} {p}"
+                    + (f" (tentativa falhou: {v['erro'][:120]})" if v.get("erro") and v.get("estado") != "publicado" else "")
+                    for p, v in _estado.items()))
+            if (item.get("extra") or {}).get("lancar_agora"):
+                col_t.caption("🚀 Publicando agora...")
             with col_h.popover("✏️ Mudar horário", width="stretch"):
                 atual = datetime.fromisoformat(item["agendado_para"])
                 d = st.date_input("Dia", atual.date(), min_value=date.today(), key=f"d_{item['id']}")
@@ -267,7 +284,7 @@ with tabs[3]:
                     except Exception as exc:
                         st.error(str(exc))
             if col_b.button("↩️ Cancelar", key=f"cancel_{item['id']}", width="stretch",
-                            help="Tira da agenda do Upload-Post e volta para Aprovados (será reagendado). "
+                            help="Tira da agenda (apaga o vídeo agendado no YouTube) e volta para Revisão. "
                                  "Para não publicar, cancele e depois descarte."):
                 try:
                     publisher.cancel(item)
@@ -383,3 +400,79 @@ with tabs[5]:
     st.caption(
         "Limite: a voz do Gemini faz 10 narrações por dia; acima disso os vídeos saem com a voz reserva."
     )
+
+# ------------------------------------------------------------------- Contas
+with tabs[6]:
+    contas = direct.load_accounts()
+    destinos = {"direto": "Direto: APIs do YouTube e do Instagram (grátis)",
+                "upload_post": "Upload-Post (limite de 10 envios/mês no plano grátis)"}
+    atual = publisher.destino()
+    novo = st.radio("Publicar por", list(destinos), format_func=destinos.get,
+                    index=list(destinos).index(atual), horizontal=True)
+    plats = st.multiselect("Plataformas", ["youtube", "instagram"], publisher.platforms())
+    if (novo, plats) != (atual, publisher.platforms()) and st.button("💾 Salvar destino"):
+        settings.save({"destino": novo, "plataformas": plats})
+        st.rerun()
+
+    st.divider()
+    yt = contas["youtube"]
+    st.markdown("### ▶️ YouTube")
+    if direct.youtube_ready():
+        st.success(f"Conectado ao canal **{(yt.get('canal') or {}).get('titulo', '?')}**")
+    with st.expander("Conectar / reconectar o YouTube", expanded=not direct.youtube_ready()):
+        st.markdown(
+            "1. Em [console.cloud.google.com](https://console.cloud.google.com/) crie um projeto e ative a "
+            "**YouTube Data API v3**.\n"
+            "2. Em *Google Auth Platform* configure a tela de consentimento (tipo **Externo**), adicione o seu "
+            "e-mail como usuário de teste e depois clique em **Publicar app** (em modo Teste o login expira "
+            "a cada 7 dias).\n"
+            "3. Em *Clientes* crie um **ID do cliente OAuth** do tipo **App para computador** e cole abaixo.\n"
+            "4. Clique em *Abrir login do Google*. Ao final o navegador vai para `localhost:8501` e conecta "
+            "sozinho. Se você estiver usando a WebUI de outro computador, a página vai dar erro: copie a "
+            "URL inteira da barra de endereço e cole no campo abaixo.\n\n"
+            "⚠️ Até o Google aprovar a [auditoria da API](https://support.google.com/youtube/contact/yt_api_form), "
+            "vídeos enviados por projetos novos ficam **privados**. Peça a auditoria; enquanto isso, "
+            "torne público no YouTube Studio."
+        )
+        c1, c2 = st.columns(2)
+        cid = c1.text_input("ID do cliente", yt.get("client_id", ""))
+        csec = c2.text_input("Chave secreta do cliente", yt.get("client_secret", ""), type="password")
+        if cid and csec:
+            st.link_button("🔑 Abrir login do Google", direct.youtube_auth_url(cid, csec), type="primary")
+        colado = st.text_input("URL de retorno (só se a conexão automática não funcionar)",
+                               placeholder="http://localhost:8501/?state=estudio-youtube&code=...")
+        if colado and st.button("Conectar com a URL colada"):
+            try:
+                canal = direct.youtube_finish_auth(colado)
+                st.success(f"Conectado: {canal.get('titulo')}")
+                st.rerun()
+            except Exception as exc:
+                st.error(str(exc))
+
+    st.divider()
+    ig = contas["instagram"]
+    st.markdown("### 📸 Instagram")
+    if direct.instagram_ready():
+        dias = int((float(ig.get("expires_at") or 0) - time.time()) // 86400)
+        st.success(f"Conectado como **@{ig.get('username', '?')}** · token renova sozinho (vence em {dias} dias)")
+    with st.expander("Conectar / reconectar o Instagram", expanded=not direct.instagram_ready()):
+        st.markdown(
+            "1. A conta do Instagram precisa ser **Profissional** (Criador ou Empresa): no app, "
+            "*Configurações › Tipo de conta e ferramentas*.\n"
+            "2. Em [developers.facebook.com/apps](https://developers.facebook.com/apps) crie um app "
+            "(caso de uso: **Gerenciar mensagens e conteúdo no Instagram**).\n"
+            "3. Em *API do Instagram › Configuração da API com login do Instagram*, adicione a sua conta "
+            "(aceite o convite de testador no Instagram em *Configurações › Apps e sites*) e clique em "
+            "**Gerar token**, com as permissões `instagram_business_basic` e "
+            "`instagram_business_content_publish` (e `instagram_business_manage_insights` para métricas).\n"
+            "4. Cole o token abaixo. Não precisa enviar o app para revisão: ele só publica na sua conta."
+        )
+        token = st.text_input("Token de acesso do Instagram", type="password")
+        if token and st.button("Conectar Instagram", type="primary"):
+            try:
+                me = direct.instagram_connect(token)
+                st.success(f"Conectado como @{me.get('username')}")
+                st.rerun()
+            except Exception as exc:
+                st.error(str(exc))
+    st.caption("As chaves ficam em storage/estudio/contas.json (fora do git, só leitura do dono).")
