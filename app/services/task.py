@@ -2,6 +2,7 @@ import json
 import math
 import os
 import re
+import shutil
 import socket
 import tempfile
 import threading
@@ -15,7 +16,7 @@ from loguru import logger
 
 from app.config import config
 from app.models import const
-from app.models.schema import MaterialInfo, VideoConcatMode, VideoParams
+from app.models.schema import MaterialInfo, VideoAspect, VideoConcatMode, VideoParams
 from app.services import bgm as bgm_service
 from app.services import (
     codex_image,
@@ -41,6 +42,7 @@ from app.services import (
 from app.services import upload_post
 from app.services import scene_matcher
 from app.services import hook_card
+from app.services import slideshow
 from app.services import state as sm
 from app.utils import file_security, utils
 from app.utils.subtitle_writer import staged_subtitle_file
@@ -779,6 +781,21 @@ def get_video_materials(
     codex_image_context: codex_image.CodexImageContext | None = None,
 ):
     if params.video_source == "local":
+        scene_paths = [m.url for m in params.video_materials or []]
+        if params.scene_durations and slideshow.supports(scene_paths):
+            # Cenas do editor: movimento suave contínuo e dissolve entre elas.
+            out = path.join(utils.task_dir(task_id), "slideshow.mp4")
+            try:
+                slideshow.render(
+                    list(zip(scene_paths, params.scene_durations)), out,
+                    size=params.video_aspect.to_resolution()
+                    if hasattr(params.video_aspect, "to_resolution")
+                    else VideoAspect(params.video_aspect).to_resolution(),
+                    total=audio_duration,
+                )
+                return [out]
+            except Exception as exc:
+                logger.warning(f"slideshow failed, using classic clips: {exc}")
         logger.info("\n\n## preprocess local materials")
         materials = video.preprocess_video(
             materials=params.video_materials,
@@ -1112,22 +1129,26 @@ def generate_final_videos(
         # 每条视频占 50% 进度中的一份，合成与最终编码各占一半。片段处理是
         # 合成里最耗时的部分，逐段推进这一半的进度。
         combine_share = 50 / params.video_count / 2
-        video.combine_videos(
-            combined_video_path=combined_video_path,
-            video_paths=downloaded_videos,
-            audio_file=audio_file,
-            video_aspect=params.video_aspect,
-            video_fit_mode=params.video_fit_mode,
-            video_concat_mode=video_concat_mode,
-            video_transition_mode=video_transition_mode,
-            max_clip_duration=params.video_clip_duration,
-            threads=params.n_threads,
-            clip_speed=params.video_clip_speed,
-            progress_callback=_stage_progress_reporter(
-                task_id, _progress, _progress + combine_share
-            ),
-            **batch_options,
-        )
+        if len(downloaded_videos) == 1 and path.basename(downloaded_videos[0]) == "slideshow.mp4":
+            # Já vem montado e com a duração da narração.
+            shutil.copyfile(downloaded_videos[0], combined_video_path)
+        else:
+            video.combine_videos(
+                combined_video_path=combined_video_path,
+                video_paths=downloaded_videos,
+                audio_file=audio_file,
+                video_aspect=params.video_aspect,
+                video_fit_mode=params.video_fit_mode,
+                video_concat_mode=video_concat_mode,
+                video_transition_mode=video_transition_mode,
+                max_clip_duration=params.video_clip_duration,
+                threads=params.n_threads,
+                clip_speed=params.video_clip_speed,
+                progress_callback=_stage_progress_reporter(
+                    task_id, _progress, _progress + combine_share
+                ),
+                **batch_options,
+            )
         if allocate_batch_materials:
             selected_sources = list(dict.fromkeys(used_video_paths))
             reused_sources = [file for file in selected_sources if source_usage.get(file, 0)]
@@ -2090,6 +2111,13 @@ def _run_pipeline(
             logger.info(f"hook card text: {params.hook_text}")
         except Exception as exc:
             logger.warning(f"hook card text failed: {exc}")
+    if params.hook_card_enabled and (params.hook_text or "").strip():
+        # Guardado para remontagens (editor/revisor) usarem a mesma cartela.
+        try:
+            with open(path.join(utils.task_dir(task_id), hook_card.HOOK_FILE), "w", encoding="utf-8") as fh:
+                fh.write(params.hook_text.strip())
+        except OSError:
+            pass
     # 5. Get video materials
     downloaded_videos = get_video_materials(
         task_id,

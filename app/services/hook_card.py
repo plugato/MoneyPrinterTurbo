@@ -14,6 +14,7 @@ from PIL import Image, ImageDraw, ImageFont
 from app.services import llm
 
 MAX_WORDS = 7
+HOOK_FILE = "hook.txt"
 DEFAULT_DURATION = 2.8
 
 

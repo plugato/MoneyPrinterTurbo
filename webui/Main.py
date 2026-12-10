@@ -9030,6 +9030,7 @@ def _render_subtitle_settings(panel, params):
             subtitle_animations = [
                 (tr("None (Animation)"), "none"),
                 (tr("Pop Up (Spring)"), "pop_spring"),
+                ("Suave (fade)", "soft"),
             ]
             saved_anim = config.ui.get(
                 "subtitle_animation",

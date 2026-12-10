@@ -208,6 +208,33 @@ def _apply_subtitle_spring_animation(clip, subtitle_duration: float):
     return clip.transform(transform_frame, apply_to=["mask"])
 
 
+_SUBTITLE_SOFT_DURATION_SECONDS = 0.2
+_SUBTITLE_SOFT_START_SCALE = 0.92
+
+
+def _apply_subtitle_soft_animation(
+    clip, subtitle_duration: float, seconds: float = _SUBTITLE_SOFT_DURATION_SECONDS,
+    start_scale: float = _SUBTITLE_SOFT_START_SCALE,
+):
+    """Entrada discreta: fade curto e leve crescimento, sem quique."""
+    animation_duration = min(seconds, max(0.0, subtitle_duration))
+    if animation_duration <= 0:
+        return clip
+
+    def transform_frame(get_frame, time_seconds):
+        frame = get_frame(time_seconds)
+        if time_seconds >= animation_duration:
+            return frame
+        p = max(0.0, time_seconds / animation_duration)
+        eased = 1 - (1 - p) ** 3  # ease-out
+        scaled = _scale_subtitle_frame_on_canvas(frame, start_scale + (1 - start_scale) * eased)
+        if frame.ndim == 2:  # máscara: aplica o fade
+            scaled = (scaled * eased).astype(frame.dtype, copy=False)
+        return scaled
+
+    return clip.transform(transform_frame, apply_to=["mask"])
+
+
 def _get_required_video_duration(audio_duration: float) -> float:
     """
     返回视频素材拼接的目标时长。
@@ -1657,7 +1684,7 @@ def _add_hook_card(video_clip, params, hook_text, video_width, video_height, sub
     card = ImageClip(rgba[:, :, :3])
     card = card.with_mask(ImageClip(rgba[:, :, 3] / 255.0, is_mask=True))
     card = card.with_start(0).with_duration(duration)
-    card = _apply_subtitle_spring_animation(card, duration)
+    card = _apply_subtitle_soft_animation(card, duration, seconds=0.45, start_scale=0.94)
     fade = min(0.3, duration / 4)
 
     def fade_out(get_frame, t):
@@ -1907,6 +1934,8 @@ def generate_video(
         anim_type = getattr(params, "subtitle_animation", "none")
         if anim_type in ("pop_spring", "spring", "pop"):
             _clip = _apply_subtitle_spring_animation(_clip, duration)
+        elif anim_type == "soft":
+            _clip = _apply_subtitle_soft_animation(_clip, duration)
 
         if params.subtitle_position == "bottom":
             _clip = _clip.with_position(("center", video_height * 0.95 - _clip.h))

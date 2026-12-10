@@ -14,10 +14,11 @@ import shutil
 import uuid
 
 from loguru import logger
+from moviepy import AudioFileClip
 
 from app.config import config
-from app.models.schema import MaterialInfo, VideoParams
-from app.services import anime_images, llm, reviewer, scene_matcher, script_editor, video
+from app.models.schema import MaterialInfo, VideoAspect, VideoParams
+from app.services import anime_images, hook_card, llm, reviewer, scene_matcher, script_editor, slideshow, video
 from app.services import state as sm
 from app.services import task as tm
 
@@ -128,20 +129,33 @@ Responda APENAS com JSON: {{"titulo": "...", "descricao": "...", "tags": ["...",
 def rerender(task_dir: str, params: VideoParams, plan: dict) -> str:
     """Remonta o vídeo com um novo plano de cenas, reaproveitando voz e legenda."""
     materials = scene_matcher.plan_to_materials(plan)
-    pre = video.preprocess_video(
-        [MaterialInfo(provider="local", url=p) for p, _ in materials],
-        clip_duration=params.video_clip_duration,
-        image_motion=params.image_motion,
-        durations=[d for _, d in materials],
-    )
+    hook_file = os.path.join(task_dir, hook_card.HOOK_FILE)
+    if params.hook_card_enabled and not (params.hook_text or "").strip() and os.path.isfile(hook_file):
+        with open(hook_file, encoding="utf-8") as fh:
+            params.hook_text = fh.read().strip()
+    audio = os.path.join(task_dir, "audio.mp3")
     combined = os.path.join(task_dir, "combined-rev.mp4")
     final_tmp = os.path.join(task_dir, "final-rev.mp4")
-    video.combine_videos(
-        combined, [m.url for m in pre], os.path.join(task_dir, "audio.mp3"),
-        video_aspect=params.video_aspect, video_fit_mode=params.video_fit_mode,
-        video_concat_mode="sequential", video_transition_mode=params.video_transition_mode,
-        max_clip_duration=math.ceil(max(d for _, d in materials)), threads=params.n_threads or 2,
-    )
+    if slideshow.supports([p for p, _ in materials]):
+        clip = AudioFileClip(audio)
+        try:
+            total = clip.duration
+        finally:
+            clip.close()
+        slideshow.render(materials, combined, size=VideoAspect(params.video_aspect).to_resolution(), total=total)
+    else:
+        pre = video.preprocess_video(
+            [MaterialInfo(provider="local", url=p) for p, _ in materials],
+            clip_duration=params.video_clip_duration,
+            image_motion=params.image_motion,
+            durations=[d for _, d in materials],
+        )
+        video.combine_videos(
+            combined, [m.url for m in pre], audio,
+            video_aspect=params.video_aspect, video_fit_mode=params.video_fit_mode,
+            video_concat_mode="sequential", video_transition_mode=params.video_transition_mode,
+            max_clip_duration=math.ceil(max(d for _, d in materials)), threads=params.n_threads or 2,
+        )
     video.generate_video(
         combined, os.path.join(task_dir, "audio.mp3"), os.path.join(task_dir, "subtitle.srt"),
         final_tmp, params,
