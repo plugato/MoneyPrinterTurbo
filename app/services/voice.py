@@ -2141,7 +2141,7 @@ def gemini_tts(
         # Modelo e instrução de estilo configuráveis. A instrução vai só para a
         # API; as legendas continuam usando apenas `text`.
         model_name = (
-            config.app.get("gemini_tts_model_name") or "gemini-2.5-flash-preview-tts"
+            config.app.get("gemini_tts_model_name") or "gemini-3.8-flash-lite-tts"
         )
         style_prompt = str(config.app.get("gemini_tts_style_prompt") or "").strip()
         tts_contents = f"{style_prompt}\n\n{text}" if style_prompt else text
