@@ -61,3 +61,13 @@ piloto automático opcional. Código em `app/estudio/`, página em
 | Revisor visual | **olha** folhas de contato do vídeo (Claude com visão), aponta cenas erradas e dá notas; o editor corrige e o vídeo é remontado (sem nova voz) | `app/services/reviewer.py`, `claude_vision.py`, `estudio/producer.review_and_fix` |
 
 O relatório aparece na aba Revisão ("🤖 Relatório da equipe de IA").
+
+## Modelo local de reserva (Ollama)
+
+Se o Opus falhar (limite do plano, erro do CLI), qualquer chamada de texto é
+refeita no modelo local `qwen3-8b-32k` do Ollama do PC. Configuração em
+`config.toml` › `[app]`: `llm_fallback_provider = "ollama"`,
+`llm_fallback_model_name = "qwen3-8b-32k"` (deixe vazio para desligar).
+O serviço `ollama-bridge` do compose liga os contêineres ao Ollama (que só
+escuta em 127.0.0.1) sem expor a porta na rede local. O revisor visual não tem
+reserva: o qwen3 não lê imagens.

@@ -365,7 +365,51 @@ def _extract_qwen_generation_text(response) -> str:
     return _normalize_text_response(text, "qwen")
 
 
+_THINK_BLOCK = re.compile(r"<think>.*?</think>\s*", re.S)
+
+
 def _generate_response(
+    prompt: str,
+    app_config=None,
+    request_timeout: float | None = None,
+    max_retries: int | None = None,
+    allow_fallback: bool = True,
+) -> str:
+    """Chama o provedor configurado; se falhar, tenta o modelo local de reserva.
+
+    Reserva em config.app: llm_fallback_provider (ex.: "ollama") e
+    llm_fallback_model_name (ex.: "qwen3-8b-32k"). Vazio = sem reserva.
+    """
+    response = _generate_response_once(prompt, app_config, request_timeout, max_retries)
+    if not allow_fallback or not _is_failed_response(response):
+        return response
+    runtime_app_config = app_config if app_config is not None else config.app
+    fallback = str(runtime_app_config.get("llm_fallback_provider") or "").strip().lower()
+    primary = str(runtime_app_config.get("llm_provider", DEFAULT_LLM_PROVIDER_ID)).lower()
+    if not fallback or fallback == primary or get_llm_provider(fallback) is None:
+        return response
+    fallback_config = dict(runtime_app_config)
+    fallback_config["llm_provider"] = fallback
+    model = runtime_app_config.get("llm_fallback_model_name")
+    if model:
+        fallback_config[f"{fallback}_model_name"] = model
+    logger.warning(
+        f"llm: {primary} falhou ({str(response)[:160]}), usando reserva {fallback} {model or ''}"
+    )
+    # Qwen3: sem modo "pensando" (mais rápido) e sem o bloco <think> na saída.
+    suffix = "\n\n/no_think" if "qwen3" in str(model or "").lower() else ""
+    second = _generate_response_once(prompt + suffix, fallback_config, request_timeout, max_retries)
+    if _is_failed_response(second):
+        logger.error(f"llm: reserva {fallback} também falhou: {str(second)[:160]}")
+        return response
+    return _THINK_BLOCK.sub("", second).strip()
+
+
+def _is_failed_response(response) -> bool:
+    return not response or isinstance(response, _LLMBillingFailure) or str(response).startswith("Error:")
+
+
+def _generate_response_once(
     prompt: str,
     app_config=None,
     request_timeout: float | None = None,
@@ -907,6 +951,7 @@ def test_connection() -> tuple[bool, str, float]:
         prompt="Reply with exactly: OK",
         request_timeout=LLM_CONNECTION_TEST_TIMEOUT_SECONDS,
         max_retries=LLM_CONNECTION_TEST_MAX_RETRIES,
+        allow_fallback=False,
     )
     elapsed = perf_counter() - started_at
 

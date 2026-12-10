@@ -46,6 +46,16 @@ services:
     environment:
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
     restart: always
+  # Ponte para o Ollama do PC (modelo local de reserva). O Ollama escuta só em
+  # 127.0.0.1; esta ponte escuta apenas no gateway da rede do compose
+  # (172.20.0.1), então os contêineres alcançam o Ollama sem expor a porta
+  # 11434 na rede local.
+  ollama-bridge:
+    image: alpine/socat:1.8.0.3
+    container_name: "moneyprinterturbo-ollama-bridge"
+    network_mode: host
+    command: [ "TCP-LISTEN:11434,bind=${OLLAMA_BRIDGE_BIND:-172.20.0.1},fork,reuseaddr", "TCP:127.0.0.1:11434" ]
+    restart: unless-stopped
   # Publica a WebUI em video.ancalagon.com.br pelo túnel Cloudflare "pop-os"
   # (protegido pelo Access), sem passar pelo Raspberry. O token fica em .env
   # (TUNNEL_TOKEN=..., fora do git) e também no cofre MySecrets.
