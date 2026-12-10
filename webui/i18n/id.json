@@ -521,6 +521,15 @@
     "Publish Error no_video": "Tugas ini tidak memiliki video akhir untuk dipublikasikan.",
     "Publish Error busy": "Video masih dibuat.",
     "Publish Error already_publishing": "Video ini sedang dipublikasikan.",
-    "Publish Error schedule_failed": "Tidak dapat memulai publikasi: {detail}"
+    "Publish Error schedule_failed": "Tidak dapat memulai publikasi: {detail}",
+    "Open Storage Folder": "Buka folder penyimpanan",
+    "Storage Folder": "Folder penyimpanan",
+    "Storage Folder Busy": "Tunggu hingga pembuatan video selesai sebelum mengganti folder.",
+    "Save Storage Folder": "Simpan",
+    "Choose Storage Folder": "Pilih…",
+    "Open Storage Folder Short": "Buka",
+    "Storage Folder Invalid": "Masukkan jalur absolut ke folder yang dapat ditulisi.",
+    "Storage Folder Open Failed": "Folder tidak dapat dibuka.",
+    "Storage Folder Restart": "Mulai ulang aplikasi untuk menggunakan folder baru. File yang sudah ada tetap berada di folder asal."
   }
 }

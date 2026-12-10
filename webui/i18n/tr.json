@@ -521,6 +521,15 @@
     "Publish Error no_video": "Bu görevin yayınlanacak son videosu yok.",
     "Publish Error busy": "Video hâlâ oluşturuluyor.",
     "Publish Error already_publishing": "Bu video zaten yayınlanıyor.",
-    "Publish Error schedule_failed": "Yayın başlatılamadı: {detail}"
+    "Publish Error schedule_failed": "Yayın başlatılamadı: {detail}",
+    "Open Storage Folder": "Depolama klasörünü aç",
+    "Storage Folder": "Depolama klasörü",
+    "Storage Folder Busy": "Klasörü değiştirmeden önce videonun oluşturulmasını bekleyin.",
+    "Save Storage Folder": "Kaydet",
+    "Choose Storage Folder": "Gözat…",
+    "Open Storage Folder Short": "Aç",
+    "Storage Folder Invalid": "Yazılabilir bir klasörün mutlak yolunu girin.",
+    "Storage Folder Open Failed": "Klasör açılamadı.",
+    "Storage Folder Restart": "Yeni klasörü kullanmak için uygulamayı yeniden başlatın. Mevcut dosyalar eski klasörde kalır."
   }
 }

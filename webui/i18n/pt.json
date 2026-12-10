@@ -521,6 +521,15 @@
     "Publish Error no_video": "Esta tarefa não tem vídeo final para publicar.",
     "Publish Error busy": "O vídeo ainda está sendo gerado.",
     "Publish Error already_publishing": "Este vídeo já está sendo publicado.",
-    "Publish Error schedule_failed": "Não foi possível iniciar a publicação: {detail}"
+    "Publish Error schedule_failed": "Não foi possível iniciar a publicação: {detail}",
+    "Open Storage Folder": "Abrir pasta de armazenamento",
+    "Storage Folder": "Pasta de armazenamento",
+    "Storage Folder Busy": "Aguarde a geração do vídeo terminar antes de alterar a pasta.",
+    "Save Storage Folder": "Salvar",
+    "Choose Storage Folder": "Procurar…",
+    "Open Storage Folder Short": "Abrir",
+    "Storage Folder Invalid": "Digite o caminho absoluto de uma pasta com permissão de gravação.",
+    "Storage Folder Open Failed": "Não foi possível abrir a pasta.",
+    "Storage Folder Restart": "Reinicie o aplicativo para usar a nova pasta. Os arquivos existentes permanecem na pasta original."
   }
 }

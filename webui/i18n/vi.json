@@ -521,6 +521,15 @@
     "Publish Error no_video": "Tác vụ này không có video hoàn chỉnh để đăng.",
     "Publish Error busy": "Video vẫn đang được tạo.",
     "Publish Error already_publishing": "Video này đang được đăng.",
-    "Publish Error schedule_failed": "Không thể bắt đầu đăng: {detail}"
+    "Publish Error schedule_failed": "Không thể bắt đầu đăng: {detail}",
+    "Open Storage Folder": "Mở thư mục lưu trữ",
+    "Storage Folder": "Thư mục lưu trữ",
+    "Storage Folder Busy": "Chờ video tạo xong trước khi đổi thư mục.",
+    "Save Storage Folder": "Lưu",
+    "Choose Storage Folder": "Chọn…",
+    "Open Storage Folder Short": "Mở",
+    "Storage Folder Invalid": "Nhập đường dẫn tuyệt đối đến thư mục có quyền ghi.",
+    "Storage Folder Open Failed": "Không thể mở thư mục.",
+    "Storage Folder Restart": "Khởi động lại ứng dụng để dùng thư mục mới. Các tệp hiện có vẫn nằm trong thư mục ban đầu."
   }
 }

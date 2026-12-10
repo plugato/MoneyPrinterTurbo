@@ -521,6 +521,15 @@
     "Publish Error no_video": "Bu tapşırığın paylaşılacaq son videosu yoxdur.",
     "Publish Error busy": "Video hələ yaradılır.",
     "Publish Error already_publishing": "Bu video artıq paylaşılır.",
-    "Publish Error schedule_failed": "Paylaşımı başlatmaq mümkün olmadı: {detail}"
+    "Publish Error schedule_failed": "Paylaşımı başlatmaq mümkün olmadı: {detail}",
+    "Open Storage Folder": "Yaddaş qovluğunu aç",
+    "Storage Folder": "Yaddaş qovluğu",
+    "Storage Folder Busy": "Qovluğu dəyişməzdən əvvəl videonun yaradılmasını gözləyin.",
+    "Save Storage Folder": "Yadda saxla",
+    "Choose Storage Folder": "Seç…",
+    "Open Storage Folder Short": "Aç",
+    "Storage Folder Invalid": "Yazmaq mümkün olan qovluğun mütləq yolunu daxil edin.",
+    "Storage Folder Open Failed": "Qovluğu açmaq mümkün olmadı.",
+    "Storage Folder Restart": "Yeni qovluqdan istifadə etmək üçün proqramı yenidən başladın. Mövcud fayllar əvvəlki qovluqda qalacaq."
   }
 }

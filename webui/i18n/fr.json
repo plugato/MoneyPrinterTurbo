@@ -521,6 +521,15 @@
     "Publish Error no_video": "Cette tâche n'a pas de vidéo finale à publier.",
     "Publish Error busy": "La vidéo est encore en cours de génération.",
     "Publish Error already_publishing": "Cette vidéo est déjà en cours de publication.",
-    "Publish Error schedule_failed": "Impossible de lancer la publication : {detail}"
+    "Publish Error schedule_failed": "Impossible de lancer la publication : {detail}",
+    "Open Storage Folder": "Ouvrir le dossier de stockage",
+    "Storage Folder": "Dossier de stockage",
+    "Storage Folder Busy": "Attendez la fin de la génération de la vidéo avant de changer de dossier.",
+    "Save Storage Folder": "Enregistrer",
+    "Choose Storage Folder": "Parcourir…",
+    "Open Storage Folder Short": "Ouvrir",
+    "Storage Folder Invalid": "Saisissez le chemin absolu d’un dossier accessible en écriture.",
+    "Storage Folder Open Failed": "Impossible d’ouvrir le dossier.",
+    "Storage Folder Restart": "Redémarrez l’application pour utiliser le nouveau dossier. Les fichiers existants restent dans le dossier d’origine."
   }
 }

@@ -521,6 +521,15 @@
     "Publish Error no_video": "Aquesta tasca no té cap vídeo final per publicar.",
     "Publish Error busy": "El vídeo encara s'està generant.",
     "Publish Error already_publishing": "Aquest vídeo ja s'està publicant.",
-    "Publish Error schedule_failed": "No s'ha pogut iniciar la publicació: {detail}"
+    "Publish Error schedule_failed": "No s'ha pogut iniciar la publicació: {detail}",
+    "Open Storage Folder": "Obre la carpeta d’emmagatzematge",
+    "Storage Folder": "Carpeta d’emmagatzematge",
+    "Storage Folder Busy": "Espereu que acabi la generació del vídeo abans de canviar la carpeta.",
+    "Save Storage Folder": "Desa",
+    "Choose Storage Folder": "Tria…",
+    "Open Storage Folder Short": "Obre",
+    "Storage Folder Invalid": "Introduïu el camí absolut d’una carpeta on es pugui escriure.",
+    "Storage Folder Open Failed": "No s’ha pogut obrir la carpeta.",
+    "Storage Folder Restart": "Reinicieu l’aplicació per utilitzar la carpeta nova. Els fitxers existents es mantenen a la carpeta original."
   }
 }

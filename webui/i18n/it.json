@@ -521,6 +521,15 @@
     "Publish Error no_video": "Questa attività non ha un video finale da pubblicare.",
     "Publish Error busy": "Il video è ancora in fase di generazione.",
     "Publish Error already_publishing": "Questo video è già in fase di pubblicazione.",
-    "Publish Error schedule_failed": "Impossibile avviare la pubblicazione: {detail}"
+    "Publish Error schedule_failed": "Impossibile avviare la pubblicazione: {detail}",
+    "Open Storage Folder": "Apri la cartella di archiviazione",
+    "Storage Folder": "Cartella di archiviazione",
+    "Storage Folder Busy": "Attendi la fine della generazione del video prima di cambiare cartella.",
+    "Save Storage Folder": "Salva",
+    "Choose Storage Folder": "Sfoglia…",
+    "Open Storage Folder Short": "Apri",
+    "Storage Folder Invalid": "Inserisci il percorso assoluto di una cartella con permessi di scrittura.",
+    "Storage Folder Open Failed": "Impossibile aprire la cartella.",
+    "Storage Folder Restart": "Riavvia l’app per utilizzare la nuova cartella. I file esistenti rimangono nella cartella originale."
   }
 }
