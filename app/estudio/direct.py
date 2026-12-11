@@ -392,18 +392,22 @@ def _save_state(item: dict, state: dict, **fields) -> dict:
 
 def schedule(item: dict, when: datetime, plats: list[str]) -> dict:
     """Prepara a publicação. Retorna o novo estado (gravado pelo chamador)."""
+    # Checa todas as contas ANTES de enviar qualquer coisa: se o Instagram
+    # faltar depois do upload, o item volta a "aprovado" e subiria de novo.
+    if not plats:
+        raise DirectError("Nenhuma plataforma marcada (aba Contas)")
+    if "youtube" in plats and not youtube_ready():
+        raise DirectError("YouTube não conectado (aba Contas)")
+    if "instagram" in plats and not instagram_ready():
+        raise DirectError("Instagram não conectado (aba Contas)")
     state = {}
     desc, _ = caption_for(item)
+    if "instagram" in plats:
+        state["instagram"] = {"estado": "pendente", "tentativas": 0}
     if "youtube" in plats:
-        if not youtube_ready():
-            raise DirectError("YouTube não conectado (aba Contas)")
         publish_at = when if when > datetime.now(when.tzinfo) + timedelta(minutes=2) else None
         vid = youtube_upload(item, desc, publish_at)
         state["youtube"] = {"id": vid, "estado": "agendado", "link": youtube_link(vid)}
-    if "instagram" in plats:
-        if not instagram_ready():
-            raise DirectError("Instagram não conectado (aba Contas)")
-        state["instagram"] = {"estado": "pendente", "tentativas": 0}
     return state
 
 
