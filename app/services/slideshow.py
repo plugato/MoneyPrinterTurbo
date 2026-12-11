@@ -55,6 +55,31 @@ def _load(path: str, size: tuple[int, int]) -> Image.Image:
     return img
 
 
+VIDEO_EXTS = (".mp4", ".webm", ".mov")
+
+
+def _load_clip(path: str) -> list[Image.Image]:
+    """Quadros de um clipe animado (pequeno: ~480p, até 81 quadros)."""
+    from moviepy import VideoFileClip
+
+    clip = VideoFileClip(path, audio=False)
+    try:
+        return [Image.fromarray(f) for f in clip.iter_frames()]
+    finally:
+        clip.close()
+
+
+def _fit(img: Image.Image, size: tuple[int, int]) -> np.ndarray:
+    """Amplia um quadro do clipe para a tela inteira (cobre e corta), com nitidez leve."""
+    from PIL import ImageFilter
+
+    scale = max(size[0] / img.width, size[1] / img.height)
+    big = img.resize((math.ceil(img.width * scale), math.ceil(img.height * scale)), Image.Resampling.LANCZOS)
+    left, top = (big.width - size[0]) // 2, (big.height - size[1]) // 2
+    big = big.crop((left, top, left + size[0], top + size[1]))
+    return np.asarray(big.filter(ImageFilter.UnsharpMask(radius=1.6, percent=70, threshold=2)))
+
+
 def _warp(img: Image.Image, scale: float, dx: float, dy: float) -> np.ndarray:
     w, h = img.size
     # O deslize nunca passa da sobra que o zoom cria (sem borda preta).
@@ -83,16 +108,33 @@ def _frame_function(scenes, size, total):
     for _, d in scenes:
         starts.append(t)
         t += d
-    images = [_load(p, size) for p, _ in scenes]
+    cache: dict[int, object] = {}  # carregado sob demanda: cada parte só abre as suas cenas
     moves = [_move_for(i, p) for i, (p, _) in enumerate(scenes)]
     half = CROSSFADE / 2
 
+    def media(i: int):
+        if i not in cache:
+            p = scenes[i][0]
+            cache[i] = _load_clip(p) if p.lower().endswith(VIDEO_EXTS) else _load(p, size)
+            for k in [k for k in cache if abs(k - i) > 1]:
+                del cache[k]
+        return cache[i]
+
     def frame_of(i: int, t: float) -> np.ndarray:
         d = scenes[i][1] if i < len(scenes) - 1 else total - starts[i]
+        lin = min(max((t - starts[i] + half) / (d + CROSSFADE), 0.0), 1.0)
+        m = media(i)
+        if isinstance(m, list):
+            # Clipe animado: estica para a duração da cena, misturando quadros vizinhos.
+            pos = lin * (len(m) - 1)
+            a = int(pos)
+            b, w = min(a + 1, len(m) - 1), pos - a
+            img = m[a] if w < 0.02 or a == b else Image.blend(m[a], m[b], w)
+            return _fit(img, size)
         # O movimento cobre a cena + metade da transição de cada lado.
-        x = _ease((t - starts[i] + half) / (d + CROSSFADE))
+        x = _ease(lin)
         z0, z1, x0, x1, y0, y1 = moves[i]
-        return _warp(images[i], z0 + (z1 - z0) * x, x0 + (x1 - x0) * x, y0 + (y1 - y0) * x)
+        return _warp(m, z0 + (z1 - z0) * x, x0 + (x1 - x0) * x, y0 + (y1 - y0) * x)
 
     def make_frame(t: float) -> np.ndarray:
         i = max(0, min(len(scenes) - 1, int(np.searchsorted(starts, t, side="right")) - 1))
@@ -130,10 +172,18 @@ def render(
     size: tuple[int, int] = (1080, 1920),
     total: float | None = None,
     workers: int | None = None,
+    animate: bool = True,
 ) -> str:
     """scenes = [(imagem, duração)]; gera um mp4 sem áudio com a soma das durações."""
     if not scenes:
         raise ValueError("sem cenas")
+    if animate:
+        from app.services import scene_animator
+
+        try:
+            scenes = scene_animator.prepare(scenes, os.path.dirname(os.path.abspath(out_path)), size)
+        except Exception as exc:  # animação é um extra: nunca derruba o vídeo
+            logger.warning(f"slideshow: animação ignorada: {exc}")
     total = max(total or 0.0, sum(d for _, d in scenes))
     workers = max(1, min(workers or (os.cpu_count() or 2) - 1, 8))
     # Partes com número inteiro de quadros, para emendar sem sobra.

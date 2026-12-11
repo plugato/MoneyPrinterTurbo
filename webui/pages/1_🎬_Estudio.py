@@ -12,7 +12,9 @@ from datetime import date, datetime, timedelta
 import pandas as pd
 import streamlit as st
 
+from app.config import config
 from app.estudio import autopilot, db, direct, publisher, settings
+from app.services import comfyui_local
 
 st.set_page_config(page_title="Estúdio", page_icon="🎬", layout="wide")
 
@@ -400,6 +402,27 @@ with tabs[5]:
     st.caption(
         "Limite: a voz do Gemini faz 10 narrações por dia; acima disso os vídeos saem com a voz reserva."
     )
+
+    st.divider()
+    st.markdown("**🎞️ Animação das cenas com IA local (ComfyUI)**")
+    st.caption(
+        "Transforma as imagens escolhidas em clipes com movimento de verdade (Wan 2.1 na sua placa). "
+        "O personagem continua o mesmo da imagem. Anima o gancho e as cenas mais longas; o resto fica "
+        "com o movimento de câmera. Cada cena leva ~3 min, então 6 cenas somam ~18 min por vídeo."
+    )
+    online = comfyui_local.is_enabled()
+    atual = int(config.app.get("comfyui_animate_scenes", 0) or 0)
+    opcoes = {"Desligado": 0, "3 cenas": 3, "6 cenas (recomendado)": 6, "10 cenas": 10, "Todas": -1}
+    nomes = list(opcoes)
+    idx = next((i for i, n in enumerate(nomes) if opcoes[n] == atual), 0)
+    escolha = st.radio("Cenas animadas por vídeo", nomes, index=idx, horizontal=True, key="anim_cenas")
+    if opcoes[escolha] != atual and st.button("💾 Salvar animação"):
+        config.app["comfyui_animate_scenes"] = opcoes[escolha]
+        config.save_config()
+        st.success("Salvo. Vale para os próximos vídeos e para os re-renders.")
+        st.rerun()
+    if atual and not online:
+        st.warning("O ComfyUI não está respondendo: os vídeos saem sem animação até ele voltar.")
 
 # ------------------------------------------------------------------- Contas
 with tabs[6]:

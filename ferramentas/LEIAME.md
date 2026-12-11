@@ -84,3 +84,20 @@ passo está na própria aba).
   renovado sozinho.
 - Chaves em `storage/estudio/contas.json` (fora do git). Itens já agendados
   pelo Upload-Post continuam nele.
+
+## Animação das cenas com IA local (ComfyUI + Wan 2.1)
+
+O Estúdio pode transformar as imagens das cenas em clipes com movimento de verdade,
+usando o ComfyUI do host (`~/AI/ComfyUI`, porta 8188, ponte `comfyui-bridge`).
+É imagem→vídeo: a imagem escolhida pelo editor é o primeiro quadro, então o
+personagem continua o mesmo (o texto→vídeo inventaria a cena).
+
+- Modelos (em `~/AI/ComfyUI/models`): `diffusion_models/wan2.1_fun_inp_1.3B_bf16.safetensors`,
+  `clip_vision/clip_vision_h.safetensors`, mais o `umt5_xxl_fp8` e o `wan_2.1_vae` que já existiam.
+- Ligar/desligar: Estúdio › 🤖 Piloto automático › "Cenas animadas por vídeo"
+  (`comfyui_animate_scenes` no config: 0 desliga, N cenas, -1 todas).
+- Anima o gancho e as cenas mais longas; as outras ficam com o movimento de câmera.
+  ~3 min por cena numa RTX 3070 (6 cenas ≈ 18 min a mais por vídeo).
+- Os clipes ficam em `storage/tasks/<tarefa>/anim/` e são reaproveitados no re-render.
+- Se o ComfyUI estiver fora do ar ou uma cena falhar, ela sai como imagem parada.
+- Código: `app/services/scene_animator.py` (fluxo do ComfyUI) e `app/services/slideshow.py`.
