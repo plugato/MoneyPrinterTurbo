@@ -19,6 +19,7 @@ from app.services import (
     material,
     metaso_minimax,
     muapi,
+    comfyui_local,
     ofox,
     useapi,
     volcengine_seedance,
@@ -101,7 +102,8 @@ def configured_material_providers(settings, groups, codex_connected=False):
         {
             "aigei": bool(aigei.api_key(settings)),
             "metaso_minimax": metaso_minimax.is_enabled(settings),
-            "ofox": ofox.is_enabled(settings),
+            "comfyui_local": comfyui_local.is_enabled(settings),
+        "ofox": ofox.is_enabled(settings),
             "volcengine_seedance": volcengine_seedance.is_enabled(settings),
             "infistar": infistar_video.is_enabled(settings),
             "jalapeno": jalapeno_video.is_enabled(settings),

@@ -38,6 +38,7 @@ from app.services import (
     metaso_minimax,
     modelflare_video,
     muapi,
+    comfyui_local,
     ofox,
     task_artifacts,
     useapi,
@@ -2707,6 +2708,15 @@ def download_videos(
             material_directory=material_directory,
             source=source,
             endpoint_snapshot=jalapeno_video_endpoint,
+        )
+    if source == "comfyui_local":
+        # Gera clipes com Wan 2.1 no ComfyUI local (GPU do host): sem custo por clipe.
+        return comfyui_local.generate_videos(
+            search_terms=search_terms,
+            video_aspect=video_aspect,
+            audio_duration=audio_duration,
+            save_dir=material_directory or None,
+            progress_callback=progress_callback,
         )
     if source == "ofox":
         # 与 WaveSpeed/方舟相同的按需付费语义：OFox 网关的 /v1/videos 会创建

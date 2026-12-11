@@ -56,6 +56,14 @@ services:
     network_mode: host
     command: [ "TCP-LISTEN:11434,bind=${OLLAMA_BRIDGE_BIND:-172.20.0.1},fork,reuseaddr", "TCP:127.0.0.1:11434" ]
     restart: unless-stopped
+  # Ponte para o ComfyUI do host (fonte de video "comfyui_local"), no mesmo
+  # padrao do ollama-bridge: escuta so no gateway do Docker, nunca em 0.0.0.0.
+  comfyui-bridge:
+    image: alpine/socat:1.8.0.3
+    container_name: "moneyprinterturbo-comfyui-bridge"
+    network_mode: host
+    command: [ "TCP-LISTEN:8188,bind=${OLLAMA_BRIDGE_BIND:-172.20.0.1},fork,reuseaddr", "TCP:127.0.0.1:8188" ]
+    restart: unless-stopped
   # Publica a WebUI em video.ancalagon.com.br pelo túnel Cloudflare "pop-os"
   # (protegido pelo Access), sem passar pelo Raspberry. O token fica em .env
   # (TUNNEL_TOKEN=..., fora do git) e também no cofre MySecrets.

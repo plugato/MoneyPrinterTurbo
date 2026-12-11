@@ -161,6 +161,7 @@ AIGEI_WEBUI_UTM = "utm_source=webui&utm_medium=sponsorship&utm_campaign=moneypri
 VIDEO_SOURCE_GROUPS = {
     "stock_video": ("pexels", "pixabay", "coverr", "aigei"),
     "ai_video": (
+        "comfyui_local",
         "metaso_minimax",
         "ofox",
         "loomloom",
@@ -3780,6 +3781,7 @@ def _material_provider_labels():
         "coverr": tr("Coverr"),
         "aigei": tr("Aigei"),
         "metaso_minimax": tr("Metaso MiniMax H3"),
+        "comfyui_local": "ComfyUI local (Wan 2.1, GPU)",
         "ofox": tr("OFox AI Video"),
         "loomloom": tr("Shengsuan Cloud AI Video"),
         "volcengine_seedance": tr("Volcano Engine Seedance"),
