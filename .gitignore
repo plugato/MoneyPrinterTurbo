@@ -46,3 +46,8 @@ htmlcov/
 
 # Claude Code 订阅令牌（docker compose 自动读取），禁止提交
 .env
+
+# avatar: rascunhos gerados (só o oficial e a folha vão pro git)
+resource/avatar/explorar/
+resource/avatar/folha-v1/
+resource/avatar/livre/
