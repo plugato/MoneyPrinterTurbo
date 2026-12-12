@@ -101,3 +101,22 @@ personagem continua o mesmo (o texto→vídeo inventaria a cena).
 - Os clipes ficam em `storage/tasks/<tarefa>/anim/` e são reaproveitados no re-render.
 - Se o ComfyUI estiver fora do ar ou uma cena falhar, ela sai como imagem parada.
 - Código: `app/services/scene_animator.py` (fluxo do ComfyUI) e `app/services/slideshow.py`.
+
+## Imagens da wiki do anime (Fandom)
+
+O pesquisador agora usa a wiki Fandom de cada anime (`<nome>.fandom.com`, sem chave)
+para buscar imagens ligadas ao tema do roteiro:
+
+- **Coisas do universo do anime** (lugar, arco, batalha, navio, objeto, poder, episódio):
+  imagem oficial da página + um quadro de episódio ou capa de capítulo em que aparece.
+  Entram na coleção como tipo `cena` (arquivos `c_*.jpg`).
+- **Personagem já existente** citado no roteiro: ganha uma 2ª imagem `"<Nome> (anime)"`
+  (o retrato do AniList continua).
+- **Personagem novo**: imagem da wiki; se não houver, AniList.
+- **Coisa real que também existe no anime** (ex.: Klabautermann): imagem da Wikipédia +
+  `"<Nome> (anime)"`.
+
+São imagens paradas (o Content ID do YouTube compara vídeo e áudio, não imagens).
+A wiki de cada anime é descoberta sozinha e fica em cache em
+`storage/local_videos/anime/wikis.json` (edite lá se ele achar a errada).
+Código: `app/services/fandom.py` e `app/services/researcher.py`.

@@ -132,9 +132,9 @@ Cenas (o que está sendo falado em cada uma):
 {timeline}
 {extra}
 Regras, em ordem de prioridade:
-1. Se a cena cita alguém ou algo que tem imagem na lista (personagem, pessoa real, obra), USE essa imagem. Isso vale também para "ele/ela/o demônio dele" quando está claro de quem se fala.
+1. Se a cena cita alguém ou algo que tem imagem na lista (personagem, lugar, arco, objeto, episódio, pessoa real, obra), USE essa imagem. Isso vale também para "ele/ela/o demônio dele" quando está claro de quem se fala.
 2. Se a cena continua falando de quem foi citado na cena anterior, mostre essa pessoa de novo ou alguém diretamente ligado a ela (ex.: o demônio dela, um parente citado).
-3. Sem ninguém citado: use a capa do anime ou um personagem ligado ao assunto. Nunca um personagem sem relação com o que está sendo dito.
+3. Sem ninguém citado: prefira uma imagem "cena" (quadro do episódio, lugar, arco) ligada ao assunto; senão a capa do anime ou um personagem ligado ao assunto. Nunca um personagem sem relação com o que está sendo dito.
 4. Evite a mesma imagem em cenas seguidas, a menos que a fala continue sobre a mesma pessoa e não haja outra imagem dela.
 5. A cena 0 é o gancho: a imagem mais impactante para o assunto.
 

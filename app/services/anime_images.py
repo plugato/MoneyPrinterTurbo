@@ -74,11 +74,16 @@ def _search(term: str) -> list[dict]:
         return json.load(resp)["data"]["Page"]["media"] or []
 
 
-def _compose(raw: bytes, path: str) -> None:
+def _compose(raw: bytes, path: str, max_aspect: float | None = None) -> None:
     im = Image.open(io.BytesIO(raw)).convert("RGB")
     # Descarta placeholders (imagem quase lisa ou minúscula).
     if max(ImageStat.Stat(im.convert("L")).stddev) < 25 or im.width < 150:
         raise ValueError("placeholder")
+    if max_aspect and im.width / im.height > max_aspect:
+        # Quadro de episódio (16:9) fica pequeno na tela em pé: corta as laterais.
+        w = int(im.height * max_aspect)
+        left = (im.width - w) // 2
+        im = im.crop((left, 0, left + w, im.height))
     scale = max(FRAME_W / im.width, FRAME_H / im.height)
     bg = im.resize((int(im.width * scale) + 1, int(im.height * scale) + 1)).crop(
         (0, 0, FRAME_W, FRAME_H)
