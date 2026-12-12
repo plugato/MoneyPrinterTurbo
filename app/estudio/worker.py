@@ -19,6 +19,7 @@ import traceback
 from loguru import logger
 
 from app.estudio import autopilot, db, longform, producer, publisher
+from app.explicador import estudio as explicativo
 
 POLL_SECONDS = 15
 MAX_TENTATIVAS = 2
@@ -34,7 +35,12 @@ def produce_next() -> bool:
         return False
     logger.info(f"estudio: produzindo #{item['id']} - {item['tema']}")
     try:
-        fields = longform.produce(item) if longform.is_long(item) else producer.produce(item)
+        if explicativo.is_explicativo(item):
+            fields = explicativo.produce(item)
+        elif longform.is_long(item):
+            fields = longform.produce(item)
+        else:
+            fields = producer.produce(item)
         db.update(item["id"], status=db.STATUS_REVISAO, **fields)
         logger.success(f"estudio: #{item['id']} pronto para revisão: {fields['video_path']}")
     except Exception as exc:

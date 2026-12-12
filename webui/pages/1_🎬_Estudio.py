@@ -14,6 +14,8 @@ import streamlit as st
 
 from app.config import config
 from app.estudio import autopilot, db, direct, publisher, settings
+from app.explicador import estudio as explicativo
+from app.explicador import ui as explicativo_ui
 from app.services import comfyui_local, episodes
 
 st.set_page_config(page_title="Estúdio", page_icon="🎬", layout="wide")
@@ -104,7 +106,7 @@ if not _worker_alive():
         "Produção, agendamento e piloto automático só andam com ele ligado."
     )
 
-tabs = st.tabs(["💡 Pauta", "⏳ Produção", "👀 Revisão", "📅 Agenda", "📈 Resultados",
+tabs = st.tabs(["💡 Pauta", "🧊 Explicativo 3D", "⏳ Produção", "👀 Revisão", "📅 Agenda", "📈 Resultados",
                 "🤖 Piloto automático", "🔗 Contas", "📼 Episódios"])
 
 if publisher.destino() == "direto":
@@ -164,8 +166,12 @@ with tabs[0]:
                 db.update(vid, status=db.STATUS_DESCARTADO)
             st.rerun()
 
-# ---------------------------------------------------------------- Produção
+# ------------------------------------------------------- Explicativo 3D
 with tabs[1]:
+    explicativo_ui.tab()
+
+# ---------------------------------------------------------------- Produção
+with tabs[2]:
 
     @st.fragment(run_every=10)
     def _fila():
@@ -177,8 +183,18 @@ with tabs[1]:
             with st.container(border=True):
                 col_s, col_t, col_b = st.columns([2, 8, 2], vertical_alignment="center")
                 col_s.write(db.STATUS_LABELS[item["status"]])
+                exp = explicativo.is_explicativo(item)
                 col_t.markdown(("🎞️ **Longo** · " if publisher.is_long(item) else "")
-                               + f"**{item['tema']}**  \n🎬 *{item['anime']}* · desde {_when(item['atualizado_em'])}")
+                               + ("🧊 **Explicativo 3D** · " if exp else "")
+                               + f"**{item['tema']}**  \n"
+                               + (f"🎬 *{item['anime']}* · " if item['anime'] else "")
+                               + f"desde {_when(item['atualizado_em'])}")
+                if exp and item["status"] == db.STATUS_PRODUZINDO:
+                    col_t.caption("⚙️ " + explicativo_ui.progresso(item))
+                    _prev = explicativo_ui.previa(item)
+                    if _prev:
+                        with col_t.expander("Ver cenas já renderizadas"):
+                            st.image(_prev)
                 if item["erro"]:
                     col_t.caption(f"Último erro: {item['erro'][:300]}")
                 if item["status"] == db.STATUS_ERRO:
@@ -189,13 +205,14 @@ with tabs[1]:
                     if col_b.button("✖️ Tirar da fila", key=f"unq_{item['id']}"):
                         db.update(item["id"], status=db.STATUS_IDEIA)
                         st.rerun()
-        st.caption("Cada short leva uns 5 minutos; um vídeo longo, de 30 min a 1 h. "
+        st.caption("Cada short leva uns 5 minutos; um vídeo longo, de 30 min a 1 h; um explicativo 3D, "
+                   "de 40 min a 1 h na GPU (bem mais se a GPU estiver ocupada). "
                    "Esta lista se atualiza sozinha.")
 
     _fila()
 
 # ----------------------------------------------------------------- Revisão
-with tabs[2]:
+with tabs[3]:
     itens = db.list_by_status(db.STATUS_REVISAO, order="atualizado_em")
     if not itens:
         st.info("Nada para revisar agora.")
@@ -212,7 +229,8 @@ with tabs[2]:
                 col_v.error("Arquivo do vídeo não encontrado.")
             with col_info:
                 st.markdown(f"#### {item['tema']}")
-                st.caption(f"🎬 {item['anime']} · pronto em {_when(item['atualizado_em'])}"
+                st.caption(("🧊 Explicativo 3D" if explicativo.is_explicativo(item) else f"🎬 {item['anime']}")
+                           + f" · pronto em {_when(item['atualizado_em'])}"
                            + (f" · 🎞️ vídeo longo, {extra_i.get('duracao', 0) / 60:.1f} min" if longo else ""))
                 if longo:
                     cen = extra_i.get("cenas") or {}
@@ -242,7 +260,12 @@ with tabs[2]:
                     st.toast("Aprovado! O produtor agenda em instantes.")
                     st.rerun()
                 if b2.button("🔁 Refazer", key=f"redo_{item['id']}", width="stretch",
-                             help="Gera de novo com outro roteiro e outra ordem de imagens."):
+                             help="Explicativo 3D: refaz voz e cenas com o mesmo roteiro (para mudar o "
+                                  "roteiro, use ✏️ na aba 🧊). Outros: novo roteiro e outra ordem de imagens."
+                             if explicativo.is_explicativo(item) else
+                             "Gera de novo com outro roteiro e outra ordem de imagens."):
+                    if explicativo.is_explicativo(item):
+                        explicativo.limpar(item)
                     db.update(item["id"], status=db.STATUS_FILA, tentativas=0)
                     st.rerun()
                 if b3.button("🗑️ Descartar", key=f"del_{item['id']}", width="stretch"):
@@ -250,7 +273,7 @@ with tabs[2]:
                     st.rerun()
 
 # ------------------------------------------------------------------ Agenda
-with tabs[3]:
+with tabs[4]:
     aguardando = db.list_by_status(db.STATUS_APROVADO, order="atualizado_em")
     for item in aguardando:
         err = (item.get("extra") or {}).get("erro_agendamento")
@@ -327,7 +350,7 @@ with tabs[3]:
             )
 
 # -------------------------------------------------------------- Resultados
-with tabs[4]:
+with tabs[5]:
 
     @st.cache_data(ttl=900, show_spinner="Buscando métricas nas plataformas...")
     def _analytics():
@@ -395,7 +418,7 @@ with tabs[4]:
         c2.bar_chart(df.groupby("Anime")["Views total"].mean().sort_values(ascending=False))
 
 # -------------------------------------------------------- Piloto automático
-with tabs[5]:
+with tabs[6]:
     cfg = autopilot.load()
     st.markdown(
         "Todo dia, no horário escolhido, o Estúdio gera a pauta sozinho (animes em alta + "
@@ -463,7 +486,7 @@ with tabs[5]:
         st.warning("O ComfyUI não está respondendo: os vídeos saem sem animação até ele voltar.")
 
 # ------------------------------------------------------------------- Contas
-with tabs[6]:
+with tabs[7]:
     contas = direct.load_accounts()
     destinos = {"direto": "Direto: APIs do YouTube e do Instagram (grátis)",
                 "upload_post": "Upload-Post (limite de 10 envios/mês no plano grátis)"}
@@ -539,7 +562,7 @@ with tabs[6]:
     st.caption("As chaves ficam em storage/estudio/contas.json (fora do git, só leitura do dono).")
 
 # --------------------------------------------------------------- Episódios
-with tabs[7]:
+with tabs[8]:
     st.markdown(
         "Os vídeos longos usam **trechos curtos dos seus episódios** (sem o áudio original). "
         "Coloque os arquivos numa pasta por anime:"

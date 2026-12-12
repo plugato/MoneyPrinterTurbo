@@ -137,3 +137,21 @@ YouTube) → conclusão. Código: `app/estudio/longform.py`.
 - **Saída**: 1920x1080, música de fundo baixa, descrição com capítulos/fontes/créditos e
   miniatura (`miniatura.jpg`, enviada ao YouTube se o canal for verificado por telefone).
 - **Publicação**: só YouTube, no horário semanal configurado, pela publicação direta.
+
+## Explicativo 3D (aba 🧊 do Estúdio)
+
+Curiosidades de qualquer assunto (não só anime) com cenas 3D feitas no Blender do PC.
+
+- **Na aba 🧊 Explicativo 3D** você define tudo: tema (ou "Sugerir temas" de qualquer assunto),
+  notas de pesquisa (vazio = Wikipédia), LLM do roteiro (local/Ollama ou o principal), voz
+  (vazio = a voz do canal), qualidade (final ou rápida) e música. O LLM escreve o roteiro e você
+  edita cada fala, as cenas 3D e os letreiros numa tabela antes de mandar para a produção.
+- **Produção:** o worker do Estúdio (Docker) narra, planeja e pede o render ao PC; o serviço
+  `explicador-render` (systemd do usuário, `~/.config/systemd/user/explicador-render.service`)
+  roda o Blender (flatpak) na GPU, ou na CPU se ela estiver ocupada, e o worker monta o vídeo.
+  A aba Produção mostra o andamento e as miniaturas das cenas prontas.
+- Depois segue o fluxo normal: Revisão → Agenda → publicação.
+- Cenas disponíveis: `app/explicador/blender/tomadas.py` (estilhaço, chuva, rota, caixa_cai,
+  macro_madeira, movel, despejo, carimbo, praia, pergunta). Assets CC0 em
+  `storage/explicador/assets` (Poly Haven + graneleiro da Innerscene).
+- Comandos: `systemctl --user status explicador-render`; log em `storage/explicador/renderizador.log`.
