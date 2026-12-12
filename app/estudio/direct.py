@@ -256,6 +256,17 @@ def youtube_videos(ids: list[str]) -> dict:
     return out
 
 
+def youtube_set_thumbnail(video_id: str, path: str) -> None:
+    with open(path, "rb") as fh:
+        resp = requests.post(
+            "https://www.googleapis.com/upload/youtube/v3/thumbnails/set",
+            params={"videoId": video_id, "uploadType": "media"},
+            headers={"Authorization": f"Bearer {_yt_token()}", "Content-Type": "image/jpeg"},
+            data=fh.read(), timeout=120,
+        )
+    _check(resp, "YouTube")
+
+
 def youtube_link(video_id: str) -> str:
     return f"https://www.youtube.com/shorts/{video_id}"
 
@@ -407,7 +418,16 @@ def schedule(item: dict, when: datetime, plats: list[str]) -> dict:
     if "youtube" in plats:
         publish_at = when if when > datetime.now(when.tzinfo) + timedelta(minutes=2) else None
         vid = youtube_upload(item, desc, publish_at)
-        state["youtube"] = {"id": vid, "estado": "agendado", "link": youtube_link(vid)}
+        longo = (item.get("extra") or {}).get("tipo") == "longo"
+        link = f"https://www.youtube.com/watch?v={vid}" if longo else youtube_link(vid)
+        state["youtube"] = {"id": vid, "estado": "agendado", "link": link}
+        thumb = (item.get("extra") or {}).get("miniatura")
+        if thumb and os.path.isfile(thumb):
+            try:
+                youtube_set_thumbnail(vid, thumb)
+            except Exception as exc:  # canal sem verificação por telefone não aceita miniatura
+                logger.warning(f"estudio: miniatura não enviada para #{item['id']}: {exc}")
+                state["youtube"]["miniatura_erro"] = str(exc)[:200]
     return state
 
 

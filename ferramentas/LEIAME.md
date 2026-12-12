@@ -120,3 +120,20 @@ São imagens paradas (o Content ID do YouTube compara vídeo e áudio, não imag
 A wiki de cada anime é descoberta sozinha e fica em cache em
 `storage/local_videos/anime/wikis.json` (edite lá se ele achar a errada).
 Código: `app/services/fandom.py` e `app/services/researcher.py`.
+
+## Vídeo longo (horizontal, ~10 min)
+
+Formato ensaio em lista: gancho → 10 a 13 pontos numerados (cada um vira capítulo do
+YouTube) → conclusão. Código: `app/estudio/longform.py`.
+
+- **Pauta**: escolha "Vídeo longo" na aba Pauta, ou deixe o piloto automático gerar
+  1 por semana (aba 🤖 Piloto automático › Vídeo longo semanal: dia de produzir, dia/hora de publicar).
+- **Pesquisa**: lê até 7 páginas da wiki do anime antes de escrever (fatos e episódios certos).
+- **Narração**: em partes de ~2,5 min (menos pedidos ao Gemini); parte recusada é refeita
+  seção por seção; se ainda falhar, o vídeo inteiro usa a voz reserva.
+- **Cenas**: trechos dos episódios em `storage/episodios/<anime>/` (aba 📼 Episódios),
+  localizados pela legenda (arquivo ao lado, embutida no mkv ou transcrição Whisper) e
+  cortados sem áudio; o resto vira imagem (quadro do episódio na wiki, coleção, pesquisa).
+- **Saída**: 1920x1080, música de fundo baixa, descrição com capítulos/fontes/créditos e
+  miniatura (`miniatura.jpg`, enviada ao YouTube se o canal for verificado por telefone).
+- **Publicação**: só YouTube, no horário semanal configurado, pela publicação direta.

@@ -20,6 +20,12 @@ DEFAULTS = {
     "horarios": ["12:00", "19:00"],
     "timezone": "America/Sao_Paulo",
     "plataformas": ["youtube", "instagram"],
+    # vídeo longo (horizontal, ~10 min): pauta e publicação semanais
+    "longo_ativo": True,
+    "longo_dia_pauta": 3,  # 0 = segunda ... 6 = domingo
+    "longo_dia": 5,
+    "longo_hora": "15:00",
+    "ultima_execucao_longo": "",
 }
 
 

@@ -62,8 +62,25 @@ def search_anime(name: str) -> list[dict]:
     return [_simplify(m) for m in _anilist(_SEARCH_QUERY, {"s": name})]
 
 
+_LONG_RULES = """Crie {count} ideias de VÍDEO LONGO (8 a 12 minutos, horizontal) no estilo de ensaio investigativo
+de anime que prende do começo ao fim (ex.: "O Rei Mago mentiu no episódio 20": 15 pistas que o anime
+mostrou e quase ninguém percebeu, cada uma com episódio e minuto).
+Regras:
+- Cada ideia é sobre UM anime da lista.
+- Precisa render 8 a 15 pontos concretos: pistas escondidas, foreshadowing, detalhes de cena, teorias
+  com evidências, a história completa de um personagem/objeto/mistério, contradições, comparações.
+- Os pontos devem poder ser MOSTRADOS com cenas dos episódios (diga episódios quando souber).
+- Título-tema com mistério forte e específico; nada genérico ("10 curiosidades de X" é fraco).
+- Só fatos reais e verificáveis; teoria da fandom é marcada como teoria.
+- Escreva em {language}.
+
+Responda APENAS com JSON válido, sem texto antes ou depois, neste formato:
+[{{"anime": "título romaji exatamente como na lista", "tema": "tema do vídeo em uma frase", "gancho": "primeira frase do vídeo, até 12 palavras", "formato": "pistas|teoria|história completa|análise|comparação", "por_que": "por que prende por 10 minutos, em poucas palavras"}}]"""
+
+
 def _build_prompt(
-    animes: list[dict], count: int, language: str, focus: str, performance: str = "", avoid: list[str] | None = None
+    animes: list[dict], count: int, language: str, focus: str, performance: str = "", avoid: list[str] | None = None,
+    longo: bool = False, preferidos: list[str] | None = None,
 ) -> str:
     catalog = "\n".join(
         f"- {a['titulo']}"
@@ -76,6 +93,17 @@ def _build_prompt(
         focus_line += f"\n{performance}\n"
     if avoid:
         focus_line += "\nTemas que o canal JÁ fez ou já tem na pauta (não repita nem faça variações próximas):\n" + "\n".join(f"- {t}" for t in avoid[:60]) + "\n"
+    if preferidos:
+        focus_line += ("\nO canal tem os episódios destes animes em vídeo (dê preferência a eles, as cenas "
+                       "ficam muito melhores): " + ", ".join(preferidos) + "\n")
+    if longo:
+        rules = _LONG_RULES.format(count=count, language=language or "português do Brasil")
+        return f"""Você é estrategista de um canal de YouTube de anime e sabe o que segura a audiência.
+
+Animes disponíveis (AniList):
+{catalog}
+{focus_line}
+{rules}"""
     return f"""Você é estrategista de um canal de YouTube Shorts/TikTok de anime e sabe o que viraliza.
 
 Animes em alta agora (AniList):
@@ -118,12 +146,23 @@ def generate_ideas(
     app_config=None,
     performance: str = "",
     avoid: list[str] | None = None,
+    longo: bool = False,
+    preferidos: list[str] | None = None,
 ) -> tuple[list[dict], list[dict]]:
     """Retorna (ideias, animes usados). Com `anime`, gera só para esse anime."""
     animes = search_anime(anime) if anime.strip() else trending_anime()
+    if not anime.strip() and preferidos:
+        # Animes com episódios na biblioteca entram no catálogo mesmo fora da lista de alta.
+        have = {a["titulo"] for a in animes}
+        for name in preferidos[:6]:
+            try:
+                extra = search_anime(name)[:1]
+            except Exception:
+                extra = []
+            animes += [a for a in extra if a["titulo"] not in have]
     if not animes:
         raise ValueError(f"não achei \"{anime}\" no AniList" if anime else "AniList sem resultados")
-    prompt = _build_prompt(animes, count, language, focus.strip(), performance, avoid)
+    prompt = _build_prompt(animes, count, language, focus.strip(), performance, avoid, longo, preferidos)
     last_error = None
     for attempt in range(2):
         response = llm._generate_response(prompt=prompt, app_config=app_config)

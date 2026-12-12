@@ -186,11 +186,14 @@ def _animate_with_retry(image: str, out: str, size: tuple[int, int], seconds: fl
 
 def _choose(scenes: list[tuple[str, float]], limit: int) -> list[int]:
     """A primeira cena (gancho) sempre; depois as mais longas, onde a câmera parada mais cansa."""
-    idx = list(range(len(scenes)))
+    # Só imagens paradas: trechos de episódio já se mexem.
+    idx = [i for i, (p, _) in enumerate(scenes) if not p.lower().endswith((".mp4", ".mkv", ".webm", ".mov"))]
+    if not idx:
+        return []
     if limit < 0 or limit >= len(idx):
         return idx
     rest = sorted(idx[1:], key=lambda i: -scenes[i][1])
-    return sorted([0] + rest[: limit - 1])
+    return sorted([idx[0]] + rest[: limit - 1])
 
 
 def prepare(scenes: list[tuple[str, float]], work_dir: str, target: tuple[int, int]) -> list[tuple[str, float]]:

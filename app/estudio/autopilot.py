@@ -12,7 +12,7 @@ from datetime import datetime
 from loguru import logger
 
 from app.estudio import db, publisher, settings
-from app.services import topic_ideas
+from app.services import episodes, topic_ideas
 
 def load() -> dict:
     return settings.load()
@@ -31,8 +31,9 @@ def recent_topics(limit: int = 60) -> list[str]:
     return [r[0] for r in rows]
 
 
-def make_pauta(count: int, focus: str = "", anime: str = "", queue: int = 0) -> list[int]:
+def make_pauta(count: int, focus: str = "", anime: str = "", queue: int = 0, longo: bool = False) -> list[int]:
     """Gera ideias (com feedback de desempenho) e põe `queue` delas na fila."""
+    preferidos = list(episodes.library()) if longo else None
     ideas, _ = topic_ideas.generate_ideas(
         count=count,
         language="pt-BR",
@@ -40,11 +41,45 @@ def make_pauta(count: int, focus: str = "", anime: str = "", queue: int = 0) -> 
         anime=anime,
         performance=publisher.performance_summary(),
         avoid=recent_topics(),
+        longo=longo,
+        preferidos=preferidos,
     )
     ids = db.add_ideas(ideas)
+    if longo:
+        for vid in ids:
+            db.update(vid, extra={"tipo": "longo"})
     for vid in ids[:queue]:
         db.update(vid, status=db.STATUS_FILA)
     return ids
+
+
+def long_due(cfg: dict, now: datetime | None = None) -> bool:
+    if not (cfg.get("ativo") and cfg.get("longo_ativo")):
+        return False
+    now = now or datetime.now(publisher.tz())
+    if now.weekday() != int(cfg.get("longo_dia_pauta", 3)) % 7:
+        return False
+    week = now.strftime("%G-%V")
+    if cfg.get("ultima_execucao_longo") == week:
+        return False
+    try:
+        h, m = (int(x) for x in str(cfg.get("hora", "08:00")).split(":"))
+    except ValueError:
+        h, m = 8, 0
+    return (now.hour, now.minute) >= (h, m)
+
+
+def run_long_if_due() -> bool:
+    cfg = load()
+    if not long_due(cfg):
+        return False
+    save({"ultima_execucao_longo": datetime.now(publisher.tz()).strftime("%G-%V")})
+    try:
+        ids = make_pauta(count=4, focus=cfg.get("foco", ""), queue=1, longo=True)
+        logger.success(f"estudio: piloto automático gerou {len(ids)} ideias de vídeo longo e pôs 1 na fila")
+    except Exception as exc:
+        logger.error(f"estudio: pauta de vídeo longo falhou: {exc}")
+    return True
 
 
 def due(cfg: dict, now: datetime | None = None) -> bool:

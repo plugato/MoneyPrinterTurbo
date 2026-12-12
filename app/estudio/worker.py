@@ -18,7 +18,7 @@ import traceback
 
 from loguru import logger
 
-from app.estudio import autopilot, db, producer, publisher
+from app.estudio import autopilot, db, longform, producer, publisher
 
 POLL_SECONDS = 15
 MAX_TENTATIVAS = 2
@@ -34,7 +34,7 @@ def produce_next() -> bool:
         return False
     logger.info(f"estudio: produzindo #{item['id']} - {item['tema']}")
     try:
-        fields = producer.produce(item)
+        fields = longform.produce(item) if longform.is_long(item) else producer.produce(item)
         db.update(item["id"], status=db.STATUS_REVISAO, **fields)
         logger.success(f"estudio: #{item['id']} pronto para revisão: {fields['video_path']}")
     except Exception as exc:
@@ -47,6 +47,7 @@ def produce_next() -> bool:
 def housekeeping() -> None:
     """Tarefas rápidas que não devem esperar uma produção de 5 minutos."""
     autopilot.run_if_due()
+    autopilot.run_long_if_due()
     publisher.schedule_approved()
     publisher.publish_due()
     now = time.time()

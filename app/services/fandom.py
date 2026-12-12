@@ -142,6 +142,25 @@ def _exact(wiki: str, term: str) -> dict | None:
     return None
 
 
+def _page_file(wiki: str, title: str, term: str) -> str:
+    """Maior imagem da página cujo nome de arquivo tem as palavras do termo."""
+    data = _api(wiki, titles=title, prop="images", imlimit=60, redirects=1)
+    files = [i["title"] for p in (data.get("query") or {}).get("pages", {}).values() for i in p.get("images", [])]
+    want = set(_tokens(term))
+    files = [f for f in files if want & set(_tokens(f)) and not _SKIP.search(f)]
+    if not files:
+        return ""
+    info = _api(wiki, titles="|".join(files[:40]), prop="imageinfo", iiprop="url|size")
+    best, area = "", 0
+    for p in (info.get("query") or {}).get("pages", {}).values():
+        ii = (p.get("imageinfo") or [{}])[0]
+        w, h = ii.get("width", 0), ii.get("height", 0)
+        # retrato/ficha: prefere imagens altas ou quadradas, grandes
+        if min(w, h) >= MIN_SIDE * 0.6 and max(w, h) >= MIN_SIDE and w * h > area and ii.get("url"):
+            best, area = ii["url"], w * h
+    return best
+
+
 def images(wiki: str, term: str, n: int = 2) -> list[tuple[str, str]]:
     """Até n imagens para o termo: a página dele e um episódio/capítulo em que aparece."""
     if not wiki or not term:
@@ -160,6 +179,14 @@ def images(wiki: str, term: str, n: int = 2) -> list[tuple[str, str]]:
                      and term_tok <= set(_tokens(p.get("title", "")))), None)
     if main and _good(main):
         out.append((main["title"], _good(main)))
+    elif main:
+        # Página sem imagem principal (ex.: abas na ficha): procura entre os arquivos dela.
+        try:
+            src = _page_file(wiki, main["title"], term)
+        except Exception:
+            src = ""
+        if src:
+            out.append((main["title"], src))
     for p in pages:  # quadro de episódio / capa de capítulo ligado ao termo
         if len(out) >= n:
             break
@@ -167,3 +194,42 @@ def images(wiki: str, term: str, n: int = 2) -> list[tuple[str, str]]:
         if src and _SPECIAL.match(p.get("title", "")) and src not in {u for _, u in out}:
             out.append((p["title"], src))
     return out[:n]
+
+
+def _strip_wikitext(text: str) -> str:
+    text = re.sub(r"<ref[^>]*/>|<ref[^>]*>.*?</ref>", "", text, flags=re.S)
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    for _ in range(6):  # predefinições aninhadas {{...}}
+        new = re.sub(r"\{\{[^{}]*\}\}", "", text)
+        if new == text:
+            break
+        text = new
+    text = re.sub(r"\{\|.*?\|\}", "", text, flags=re.S)  # tabelas
+    text = re.sub(r"\[\[(?:File|Image|Category|Arquivo|Imagem):[^\]]*\]\]", "", text, flags=re.I)
+    text = re.sub(r"\[\[[^\]|]*\|([^\]]*)\]\]", r"\1", text)
+    text = re.sub(r"\[\[([^\]]*)\]\]", r"\1", text)
+    text = re.sub(r"\[https?://\S+ ([^\]]*)\]", r"\1", text)
+    text = re.sub(r"'{2,}", "", text)
+    text = re.sub(r"<[^>]+>", "", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
+def page_text(wiki: str, title: str, limit: int = 3500) -> tuple[str, str]:
+    """(título encontrado, texto limpo) da página; busca se o título exato não existir."""
+    if not wiki or not title:
+        return "", ""
+    for name in [title] + [p.get("title", "") for p in _search(wiki, title, 2)]:
+        if not name:
+            continue
+        try:
+            q = urllib.parse.urlencode({"action": "parse", "format": "json", "page": name,
+                                        "prop": "wikitext", "redirects": 1})
+            data = _get(f"{wiki}/api.php?{q}")
+        except Exception:
+            continue
+        parse = data.get("parse") or {}
+        raw = (parse.get("wikitext") or {}).get("*", "")
+        if raw:
+            return parse.get("title", name), _strip_wikitext(raw)[:limit]
+    return "", ""

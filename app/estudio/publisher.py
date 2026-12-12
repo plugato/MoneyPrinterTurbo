@@ -122,6 +122,31 @@ def next_free_slot(after: datetime | None = None) -> str:
     raise PublishError("sem horário livre no próximo ano")
 
 
+def is_long(item: dict) -> bool:
+    return (item.get("extra") or {}).get("tipo") == "longo"
+
+
+def next_free_long_slot(after: datetime | None = None) -> str:
+    """Próximo dia/horário semanal dos vídeos longos ainda livre."""
+    cfg = settings.load()
+    zone = tz()
+    try:
+        h, m = (int(x) for x in str(cfg.get("longo_hora") or "15:00").split(":"))
+    except ValueError:
+        h, m = 15, 0
+    weekday = int(cfg.get("longo_dia", 5)) % 7
+    start = max(after or datetime.now(zone), datetime.now(zone) + MIN_LEAD)
+    taken = taken_slots()
+    day = start.date()
+    for _ in range(400):
+        when = datetime(day.year, day.month, day.day, h, m, tzinfo=zone)
+        key = when.strftime("%Y-%m-%dT%H:%M:00")
+        if day.weekday() == weekday and when >= start and key not in taken:
+            return key
+        day += timedelta(days=1)
+    raise PublishError("sem horário livre para vídeo longo")
+
+
 # --------------------------------------------------------------- publicar
 def _hashtags(tags: list[str]) -> str:
     return " ".join(f"#{t}" for t in tags if t)
@@ -171,9 +196,13 @@ def _post_video(item: dict, extra_fields: list[tuple[str, str]]) -> dict:
 
 def schedule(item: dict, when: str | None = None) -> dict:
     """Sobe o vídeo e agenda. Retorna campos para gravar no banco."""
-    when = when or next_free_slot()
+    longo = is_long(item)
+    when = when or (next_free_long_slot() if longo else next_free_slot())
+    if longo and destino() != "direto":
+        raise PublishError("vídeo longo só sai pela publicação direta (aba Contas)")
     if destino() == "direto":
-        state = direct.schedule(item, _parse_local(when), platforms())
+        # Vídeo longo é horizontal: só YouTube (Instagram não serve para 10 min).
+        state = direct.schedule(item, _parse_local(when), ["youtube"] if longo else platforms())
         extra = dict(item.get("extra") or {})
         extra.pop("erro_agendamento", None)
         extra.pop("erro_agendamento_em", None)

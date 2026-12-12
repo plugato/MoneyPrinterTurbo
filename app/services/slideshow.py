@@ -69,6 +69,26 @@ def _load_clip(path: str) -> list[Image.Image]:
         clip.close()
 
 
+class _Footage:
+    """Trecho de vídeo aberto sob demanda (não carrega todos os quadros)."""
+
+    def __init__(self, path: str):
+        from moviepy import VideoFileClip
+
+        self.clip = VideoFileClip(path, audio=False)
+        self.size = tuple(self.clip.size)
+        self.last = max(0.0, self.clip.duration - 1.0 / (self.clip.fps or 30))
+
+    def frame(self, t: float) -> np.ndarray:
+        return self.clip.get_frame(min(max(t, 0.0), self.last))
+
+    def close(self) -> None:
+        try:
+            self.clip.close()
+        except Exception:
+            pass
+
+
 def _fit(img: Image.Image, size: tuple[int, int]) -> np.ndarray:
     """Amplia um quadro do clipe para a tela inteira (cobre e corta), com nitidez leve."""
     from PIL import ImageFilter
@@ -115,15 +135,27 @@ def _frame_function(scenes, size, total):
     def media(i: int):
         if i not in cache:
             p = scenes[i][0]
-            cache[i] = _load_clip(p) if p.lower().endswith(VIDEO_EXTS) else _load(p, size)
+            if p.lower().endswith(VIDEO_EXTS):
+                footage = _Footage(p)
+                # Trecho de episódio já no tamanho final: toca em tempo real, lido
+                # sob demanda. Clipe pequeno da IA: quadros na memória, esticados.
+                cache[i] = footage if footage.size == tuple(size) else _load_clip(p)
+                if not isinstance(cache[i], _Footage):
+                    footage.close()
+            else:
+                cache[i] = _load(p, size)
             for k in [k for k in cache if abs(k - i) > 1]:
-                del cache[k]
+                old = cache.pop(k)
+                if isinstance(old, _Footage):
+                    old.close()
         return cache[i]
 
     def frame_of(i: int, t: float) -> np.ndarray:
         d = scenes[i][1] if i < len(scenes) - 1 else total - starts[i]
         lin = min(max((t - starts[i] + half) / (d + CROSSFADE), 0.0), 1.0)
         m = media(i)
+        if isinstance(m, _Footage):
+            return m.frame(t - starts[i] + half)
         if isinstance(m, list):
             # Clipe animado: estica para a duração da cena, misturando quadros vizinhos.
             pos = lin * (len(m) - 1)

@@ -14,7 +14,7 @@ import streamlit as st
 
 from app.config import config
 from app.estudio import autopilot, db, direct, publisher, settings
-from app.services import comfyui_local
+from app.services import comfyui_local, episodes
 
 st.set_page_config(page_title="Estúdio", page_icon="🎬", layout="wide")
 
@@ -105,7 +105,7 @@ if not _worker_alive():
     )
 
 tabs = st.tabs(["💡 Pauta", "⏳ Produção", "👀 Revisão", "📅 Agenda", "📈 Resultados",
-                "🤖 Piloto automático", "🔗 Contas"])
+                "🤖 Piloto automático", "🔗 Contas", "📼 Episódios"])
 
 if publisher.destino() == "direto":
     _faltam = [n for n, ok in (("YouTube", direct.youtube_ready()), ("Instagram", direct.instagram_ready()))
@@ -116,6 +116,8 @@ if publisher.destino() == "direto":
 # --------------------------------------------------------------------- Pauta
 with tabs[0]:
     with st.form("pauta_form"):
+        tipo_pauta = st.radio("Tipo de vídeo", ["Short (vertical, 30-45 s)", "Vídeo longo (horizontal, ~10 min)"],
+                              horizontal=True)
         col_a, col_b, col_c = st.columns([2, 2, 1])
         anime = col_a.text_input("Anime específico (opcional)", placeholder="Vazio = em alta agora")
         foco = col_b.text_input("Foco (opcional)", placeholder="Ex.: teorias, vilões")
@@ -124,7 +126,8 @@ with tabs[0]:
     if gerar:
         with st.spinner("Buscando o que está em alta e pensando nos temas (≈20 s)..."):
             try:
-                ids = autopilot.make_pauta(count=int(qtd), focus=foco, anime=anime)
+                ids = autopilot.make_pauta(count=int(qtd), focus=foco, anime=anime,
+                                           longo=tipo_pauta.startswith("Vídeo longo"))
                 st.success(f"{len(ids)} ideias novas na pauta.")
             except Exception as exc:
                 st.error(f"Não deu para gerar a pauta: {exc}")
@@ -143,7 +146,8 @@ with tabs[0]:
                 if col_chk.checkbox("Escolher", key=f"pick_{item['id']}", label_visibility="collapsed"):
                     escolhidos.append(item["id"])
                 col_txt.markdown(
-                    f"**{item['tema']}**  \n"
+                    ("🎞️ **VÍDEO LONGO** · " if publisher.is_long(item) else "")
+                    + f"**{item['tema']}**  \n"
                     f"🎬 *{item['anime']}* · {item['formato']} · 🪝 \"{item['gancho']}\"  \n"
                     f"<small>{item['por_que']}</small>",
                     unsafe_allow_html=True,
@@ -173,7 +177,8 @@ with tabs[1]:
             with st.container(border=True):
                 col_s, col_t, col_b = st.columns([2, 8, 2], vertical_alignment="center")
                 col_s.write(db.STATUS_LABELS[item["status"]])
-                col_t.markdown(f"**{item['tema']}**  \n🎬 *{item['anime']}* · desde {_when(item['atualizado_em'])}")
+                col_t.markdown(("🎞️ **Longo** · " if publisher.is_long(item) else "")
+                               + f"**{item['tema']}**  \n🎬 *{item['anime']}* · desde {_when(item['atualizado_em'])}")
                 if item["erro"]:
                     col_t.caption(f"Último erro: {item['erro'][:300]}")
                 if item["status"] == db.STATUS_ERRO:
@@ -184,7 +189,8 @@ with tabs[1]:
                     if col_b.button("✖️ Tirar da fila", key=f"unq_{item['id']}"):
                         db.update(item["id"], status=db.STATUS_IDEIA)
                         st.rerun()
-        st.caption("Cada vídeo leva uns 5 minutos. Esta lista se atualiza sozinha.")
+        st.caption("Cada short leva uns 5 minutos; um vídeo longo, de 30 min a 1 h. "
+                   "Esta lista se atualiza sozinha.")
 
     _fila()
 
@@ -194,20 +200,33 @@ with tabs[2]:
     if not itens:
         st.info("Nada para revisar agora.")
     for item in itens:
+        longo = publisher.is_long(item)
+        extra_i = item.get("extra") or {}
         with st.container(border=True):
-            col_v, col_info = st.columns([1, 2])
+            col_v, col_info = st.columns([3, 2] if longo else [1, 2])
+            if longo and extra_i.get("miniatura") and os.path.isfile(extra_i["miniatura"]):
+                col_v.image(extra_i["miniatura"], caption="Miniatura")
             if os.path.isfile(item["video_path"]):
                 col_v.video(item["video_path"])
             else:
                 col_v.error("Arquivo do vídeo não encontrado.")
             with col_info:
                 st.markdown(f"#### {item['tema']}")
-                st.caption(f"🎬 {item['anime']} · pronto em {_when(item['atualizado_em'])}")
+                st.caption(f"🎬 {item['anime']} · pronto em {_when(item['atualizado_em'])}"
+                           + (f" · 🎞️ vídeo longo, {extra_i.get('duracao', 0) / 60:.1f} min" if longo else ""))
+                if longo:
+                    cen = extra_i.get("cenas") or {}
+                    st.caption(f"Cenas: {cen.get('trechos', 0)} trechos de episódio, {cen.get('imagens', 0)} imagens.")
+                    faltam = cen.get("episodios_citados_sem_video") or []
+                    if faltam:
+                        st.info("Episódios citados que não estão na biblioteca (viraram imagem): "
+                                + ", ".join(map(str, faltam[:30])))
                 if (item.get("extra") or {}).get("voz_reserva"):
                     st.warning("Feito com a voz reserva (cota do Gemini acabou).")
                 _render_equipe((item.get("extra") or {}).get("equipe") or {})
                 titulo = st.text_input("Título", item["titulo"], key=f"tit_{item['id']}", max_chars=100) or ""
-                descricao = st.text_area("Descrição", item["descricao"], key=f"desc_{item['id']}", height=90) or ""
+                descricao = st.text_area("Descrição", item["descricao"], key=f"desc_{item['id']}",
+                                         height=260 if longo else 90) or ""
                 tags = st.text_input("Hashtags (separadas por espaço)", " ".join(item["tags"]),
                                      key=f"tags_{item['id']}") or ""
                 with st.expander("Roteiro narrado"):
@@ -215,7 +234,8 @@ with tabs[2]:
                 b1, b2, b3 = st.columns(3)
                 if b1.button("✅ Aprovar e agendar", key=f"ok_{item['id']}", type="primary",
                              width="stretch",
-                             help=f"Entra no próximo horário livre: {_slot_label(publisher.next_free_slot())}"):
+                             help="Entra no próximo horário livre: " + _slot_label(
+                                 publisher.next_free_long_slot() if longo else publisher.next_free_slot())):
                     db.update(item["id"], status=db.STATUS_APROVADO, titulo=titulo.strip(),
                               descricao=descricao.strip(),
                               tags=[t.lstrip("#") for t in tags.split() if t.strip("#")])
@@ -404,6 +424,24 @@ with tabs[5]:
     )
 
     st.divider()
+    st.markdown("**🎞️ Vídeo longo semanal (horizontal, ~10 min, só YouTube)**")
+    dias = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
+    with st.form("longo_form"):
+        l_ativo = st.toggle("Gerar 1 vídeo longo por semana", bool(cfg.get("longo_ativo", True)),
+                            help="Precisa do piloto automático ligado. Você revisa antes, como os shorts.")
+        c1, c2, c3 = st.columns(3)
+        l_pauta = c1.selectbox("Dia de produzir", dias, int(cfg.get("longo_dia_pauta", 3)) % 7)
+        l_dia = c2.selectbox("Dia de publicar", dias, int(cfg.get("longo_dia", 5)) % 7)
+        l_hora = c3.time_input("Horário de publicar",
+                               datetime.strptime(cfg.get("longo_hora", "15:00"), "%H:%M").time(),
+                               step=timedelta(minutes=30))
+        if st.form_submit_button("💾 Salvar vídeo longo"):
+            settings.save({"longo_ativo": l_ativo, "longo_dia_pauta": dias.index(l_pauta),
+                           "longo_dia": dias.index(l_dia), "longo_hora": l_hora.strftime("%H:%M")})
+            st.success("Salvo.")
+            st.rerun()
+
+    st.divider()
     st.markdown("**🎞️ Animação das cenas com IA local (ComfyUI)**")
     st.caption(
         "Transforma as imagens escolhidas em clipes com movimento de verdade (Wan 2.1 na sua placa). "
@@ -499,3 +537,42 @@ with tabs[6]:
             except Exception as exc:
                 st.error(str(exc))
     st.caption("As chaves ficam em storage/estudio/contas.json (fora do git, só leitura do dono).")
+
+# --------------------------------------------------------------- Episódios
+with tabs[7]:
+    st.markdown(
+        "Os vídeos longos usam **trechos curtos dos seus episódios** (sem o áudio original). "
+        "Coloque os arquivos numa pasta por anime:"
+    )
+    st.code(os.path.join("storage", "episodios", "<nome do anime>", "Black Clover - 020.mkv"), language=None)
+    st.caption(
+        f"Pasta no PC: `{os.path.abspath(episodes.root()).replace('/MoneyPrinterTurbo', '<projeto>')}`. "
+        "O número do episódio vem do nome do arquivo (\"- 020\", \"S01E20\", \"ep20\"). "
+        "Para achar o momento certo cada episódio precisa de legenda: arquivo .srt/.ass com o mesmo nome, "
+        "legenda embutida no .mkv ou, sem nenhuma, transcrição automática (alguns minutos por episódio, só na 1ª vez). "
+        "Episódios que faltarem viram imagens da wiki."
+    )
+    st.warning(
+        "Direitos autorais: trechos de episódio podem receber reivindicação do Content ID "
+        "(a receita do vídeo vai para a distribuidora) ou, em casos graves, strike. "
+        "O Estúdio usa trechos curtos, sem áudio original e com narração por cima, o que reduz o risco, mas não zera."
+    )
+    lib = episodes.library()
+    if not lib:
+        st.info("Nenhum episódio ainda. Crie a pasta do anime e coloque os arquivos lá.")
+    for nome, info in lib.items():
+        eps = info["episodios"]
+        with st.expander(f"🎬 {nome} — {len(eps)} episódio(s)", expanded=len(lib) == 1):
+            if not eps:
+                st.caption("Nenhum arquivo de vídeo reconhecido nesta pasta.")
+                continue
+            linhas = []
+            for n, path in list(eps.items())[:200]:
+                try:
+                    leg = episodes.subtitle_status(path)
+                except Exception:
+                    leg = "?"
+                linhas.append({"Episódio": n, "Arquivo": os.path.basename(path),
+                               "Legenda": {"pronta": "✅ pronta", "arquivo": "✅ arquivo", "embutida": "✅ embutida",
+                                           "whisper": "⏳ vai transcrever"}.get(leg, leg)})
+            st.dataframe(pd.DataFrame(linhas), hide_index=True, width="stretch")
