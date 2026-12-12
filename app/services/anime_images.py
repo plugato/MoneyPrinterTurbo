@@ -74,6 +74,9 @@ def _search(term: str) -> list[dict]:
         return json.load(resp)["data"]["Page"]["media"] or []
 
 
+ORIG_SUFFIX = ".orig"  # original guardado ao lado (ex.: 12.jpg.orig) para outros formatos
+
+
 def _compose(raw: bytes, path: str, max_aspect: float | None = None) -> None:
     im = Image.open(io.BytesIO(raw)).convert("RGB")
     # Descarta placeholders (imagem quase lisa ou minúscula).
@@ -93,6 +96,12 @@ def _compose(raw: bytes, path: str, max_aspect: float | None = None) -> None:
     fg = im.resize((int(im.width * f), int(im.height * f)), Image.Resampling.LANCZOS)
     bg.paste(fg, ((FRAME_W - fg.width) // 2, (FRAME_H - fg.height) // 2 - 120))
     bg.save(path, quality=92)
+    try:  # original reduzido: o vídeo longo (horizontal) monta o quadro a partir dele
+        orig = im.copy()
+        orig.thumbnail((2000, 2000))
+        orig.save(path + ORIG_SUFFIX, format="JPEG", quality=92)
+    except OSError:
+        pass
 
 
 def fetch_collection(

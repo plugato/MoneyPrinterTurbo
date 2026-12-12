@@ -88,10 +88,11 @@ class LongformTests(unittest.TestCase):
         def fake_tts(text, voice_name, voice_rate, voice_file, voice_volume):
             if "\n\n" in text:
                 return None  # parte inteira recusada
-            AudioSegment.silent(duration=1000).export(voice_file, format="mp3")
+            AudioSegment.silent(duration=1000).export(voice_file, format="mp3", bitrate="192k")
             return object()
 
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(longform.voice, "tts", side_effect=fake_tts):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(longform.voice, "tts", side_effect=fake_tts), \
+                mock.patch.object(longform.time, "sleep"):
             audio, cues, times, total = longform.narrate(secs, d, "gemini:Leda")
             self.assertTrue(os.path.isfile(audio))
         self.assertEqual(len(times), 2)

@@ -19,6 +19,7 @@ import math
 import os
 import re
 import subprocess
+import time
 import uuid
 
 from loguru import logger
@@ -170,17 +171,24 @@ def narrate(secs: list[dict], task_dir: str, voice_name: str) -> tuple[str, list
     gap = 350  # ms entre partes
     audio = AudioSegment.silent(duration=0)
     cues, times = [], [(0.0, 0.0)] * len(secs)
+    # O Gemini gasta cota a cada tentativa; a voz grátis (Edge) às vezes devolve
+    # "sem áudio" e funciona logo depois, então insiste mais nela, com espera.
+    tries = 2 if voice_name.lower().startswith("gemini") else 4
+
     def synth(idxs: list[int], tag: str):
         text = "\n\n".join(secs[i]["narracao"].strip() for i in idxs)
         path = os.path.join(task_dir, f"voz-{tag}.mp3")
-        if os.path.isfile(path):
-            os.remove(path)
-        sub = voice.tts(text=text, voice_name=voice_name, voice_rate=rate, voice_file=path, voice_volume=vol)
-        if sub is None or not os.path.isfile(path):
-            return None
-        seg = AudioSegment.from_file(path)
-        os.remove(path)
-        return seg
+        for attempt in range(tries):
+            if os.path.isfile(path):
+                os.remove(path)
+            sub = voice.tts(text=text, voice_name=voice_name, voice_rate=rate, voice_file=path, voice_volume=vol)
+            if sub is not None and os.path.isfile(path) and os.path.getsize(path) > 1000:
+                seg = AudioSegment.from_file(path)
+                os.remove(path)
+                return seg
+            if attempt < tries - 1:
+                time.sleep(10 * (attempt + 1))
+        return None
 
     # Uma parte bloqueada (o Gemini às vezes recusa por "segurança") é refeita
     # seção por seção antes de desistir da voz.
@@ -370,6 +378,55 @@ def plan_scenes(item: dict, secs: list[dict], cues, times, total: float, task_di
 
 
 # ------------------------------------------------------------ montagem
+def _recover_card(im: Image.Image) -> Image.Image:
+    """Recorta a imagem nítida colada sobre o fundo desfocado (quadros em pé antigos)."""
+    import numpy as np
+
+    g = np.asarray(im.convert("L"), dtype=np.int16)
+    edges = np.abs(np.diff(g, axis=1))[:-1, :] + np.abs(np.diff(g, axis=0))[:, :-1]
+    sharp = edges > 18  # o fundo desfocado quase não tem bordas
+    cols = np.where(sharp.mean(axis=0) > 0.02)[0]
+    rows = np.where(sharp.mean(axis=1) > 0.02)[0]
+    if len(cols) < 50 or len(rows) < 50:
+        return im
+    box = (int(cols[0]), int(rows[0]), int(cols[-1]) + 2, int(rows[-1]) + 2)
+    if (box[2] - box[0]) * (box[3] - box[1]) > 0.9 * im.width * im.height:
+        return im
+    return im.crop(box)
+
+
+def landscape_frame(path: str, out_dir: str) -> str:
+    """Quadro 1920x1080 para uma imagem da coleção (que é montada em pé).
+
+    Com o original guardado: imagem inteira sobre fundo desfocado dela mesma.
+    Sem ele (imagens antigas): o quadro em pé inteiro, centralizado, sobre o
+    mesmo fundo desfocado, em vez de cortar e ampliar o meio.
+    """
+    W, H = SIZE
+    orig = path + anime_images.ORIG_SUFFIX
+    src = orig if os.path.isfile(orig) else path
+    key = hashlib.md5(f"{os.path.abspath(src)}|{os.path.getsize(src)}".encode()).hexdigest()[:14]
+    out = os.path.join(out_dir, f"{key}.jpg")
+    if os.path.isfile(out):
+        return out
+    im = Image.open(src).convert("RGB")
+    if src != orig:
+        im = _recover_card(im)
+    scale = max(W / im.width, H / im.height)
+    bg = im.resize((math.ceil(im.width * scale), math.ceil(im.height * scale)))
+    bg = bg.crop(((bg.width - W) // 2, (bg.height - H) // 2, (bg.width - W) // 2 + W, (bg.height - H) // 2 + H))
+    from PIL import ImageEnhance
+
+    bg = ImageEnhance.Brightness(bg.filter(ImageFilter.GaussianBlur(40))).enhance(0.5)
+    limit_w, limit_h = W * 0.92, H * 0.94
+    f = min(limit_w / im.width, limit_h / im.height, 3.0)
+    fg = im.resize((int(im.width * f), int(im.height * f)), Image.Resampling.LANCZOS)
+    bg.paste(fg, ((W - fg.width) // 2, (H - fg.height) // 2))
+    os.makedirs(out_dir, exist_ok=True)
+    bg.save(out, quality=92)
+    return out
+
+
 def mux(video_path: str, audio: str, total: float, out: str) -> str:
     bgm = video.get_bgm_file(bgm_type=config.ui.get("bgm_type") or "random", bgm_file=config.ui.get("custom_bgm_file") or "")
     vol = float(config.app.get("longo_bgm_volume", 0.10) or 0.10)
@@ -494,6 +551,11 @@ def produce(item: dict) -> dict:
         used_backup = True
 
     scenes, info = plan_scenes(item, secs, cues, times, total, task_dir, folder, wiki, texto)
+    with open(os.path.join(task_dir, "cenas.json"), "w", encoding="utf-8") as fh:
+        json.dump({"cenas": scenes, "secoes": [s["titulo"] for s in secs], "tempos": times, "total": total},
+                  fh, ensure_ascii=False, indent=1)
+    quadros = os.path.join(task_dir, "quadros")
+    scenes = [(p if p.lower().endswith(".mp4") else landscape_frame(p, quadros), d) for p, d in scenes]
     combined = os.path.join(task_dir, "combined.mp4")
     slideshow.render(scenes, combined, size=SIZE, total=total)
     final = mux(combined, audio, total, os.path.join(task_dir, "final-1.mp4"))
