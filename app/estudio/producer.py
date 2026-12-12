@@ -226,6 +226,26 @@ def review_and_fix(task_id: str, params: VideoParams, video_path: str) -> dict:
     return equipe
 
 
+def _com_shion(video_path: str) -> bool:
+    """Põe a narradora do canal (Shion) no canto do short. Desliga com
+    estudio_avatar = false no config.toml. Se falhar, o vídeo segue sem ela."""
+    from app.explicador import avatar
+
+    if not config.app.get("estudio_avatar", True) or not avatar.disponivel():
+        return False
+    task_dir = os.path.dirname(video_path)
+    tmp = video_path + ".shion.mp4"
+    try:
+        avatar.aplicar(video_path, os.path.join(task_dir, "audio.mp3"), os.path.join(task_dir, "subtitle.srt"), tmp)
+        os.replace(tmp, video_path)
+        return True
+    except Exception as exc:
+        logger.warning(f"estudio: não consegui pôr a Shion no vídeo: {exc}")
+        if os.path.isfile(tmp):
+            os.remove(tmp)
+        return False
+
+
 def produce(item: dict) -> dict:
     """Gera o vídeo do item. Retorna campos para gravar no banco."""
     task_id = f"estudio-{item['id']}-{uuid.uuid4().hex[:6]}"
@@ -260,6 +280,7 @@ def produce(item: dict) -> dict:
     video_path = result["videos"][0]
     script = str(result.get("script") or "")
     equipe = review_and_fix(task_id, params, video_path)
+    equipe["avatar"] = _com_shion(video_path)
     equipe["roteiro"] = {**revisao_roteiro, "rascunho": rascunho}
     meta = generate_metadata(item, script)
     return {
