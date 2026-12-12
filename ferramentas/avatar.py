@@ -29,11 +29,12 @@ RAIZ = Path(__file__).resolve().parent.parent / "resource" / "avatar"
 # Identidade visual: estas tags definem a Shion. Mexa aqui para mudar o design.
 PERSONAGEM = (
     "1girl, solo, original character, adult woman, young adult, slender, "
-    "long curly hair, (pastel lavender hair:1.25), light purple hair, gradient hair, violet hair tips, side-swept bangs, "
-    "one ahoge, purple aster flower hair ornament on left side, "
-    "violet eyes, bright eyes, long eyelashes, small purple star facial mark under right eye, "
-    "oversized dark purple hoodie, lilac drawstrings, white headphones around neck, "
-    "thin black choker with small gold star pendant"
+    "medium hair, wavy bob, (pastel lavender hair:1.2), gradient hair, (vivid violet hair ends:1.2), "
+    "side-swept bangs, one long ahoge, two gold four-pointed star hairclips on right side, "
+    "lavender sprig hair ornament on left side, "
+    "violet eyes, long eyelashes, purple four-pointed sparkle facial mark under left eye, "
+    "purple and white headphones around neck, black choker with gold star pendant, "
+    "oversized dark indigo hoodie, white drawstrings"
 )
 QUALIDADE = "masterpiece, best quality, high score, great score, absurdres, newest, anime coloring, clean lineart"
 ESTILO = "purple theme, soft violet lighting, lilac and indigo color palette"
@@ -64,8 +65,10 @@ def _grafo(positivo: str, seed: int, w: int, h: int, imagem: str | None = None, 
             "model": ["1", 0], "positive": ["2", 0], "negative": ["3", 0], "latent_image": ["4", 0],
             "seed": seed, "steps": 28, "cfg": 5.0, "sampler_name": "euler_ancestral",
             "scheduler": "normal", "denoise": denoise}},
-        # hires fix: amplia o latente 1.5x e refina (rosto e cabelo mais nítidos)
-        "6": {"class_type": "LatentUpscaleBy", "inputs": {"samples": ["5", 0], "upscale_method": "nearest-exact", "scale_by": 1.5}},
+        # hires fix: amplia em pixels (lanczos) 1.5x e refina; no latente "nearest" deixava o traço serrilhado (rosto e cabelo mais nítidos)
+        "12": {"class_type": "VAEDecode", "inputs": {"samples": ["5", 0], "vae": ["1", 2]}},
+        "13": {"class_type": "ImageScaleBy", "inputs": {"image": ["12", 0], "upscale_method": "lanczos", "scale_by": 1.5}},
+        "6": {"class_type": "VAEEncode", "inputs": {"pixels": ["13", 0], "vae": ["1", 2]}},
         "7": {"class_type": "KSampler", "inputs": {
             "model": ["1", 0], "positive": ["2", 0], "negative": ["3", 0], "latent_image": ["6", 0],
             "seed": seed, "steps": 18, "cfg": 5.0, "sampler_name": "euler_ancestral",

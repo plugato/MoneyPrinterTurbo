@@ -13,28 +13,31 @@ O nome, a flor e a paleta vêm da mesma ideia: tudo nela é roxo.
 ## Traços visuais (não mudar)
 | Traço | Detalhe |
 |---|---|
-| Cabelo | longo e cacheado, **lavanda pastel** que escurece para violeta e azulado nas pontas, franja de lado e **uma antena (ahoge)** |
-| Flor | cacho de **áster roxo** preso do lado esquerdo da cabeça |
-| Marca | **estrela roxa** na bochecha, sob o olho direito |
+| Cabelo | **chanel ondulado** na altura do queixo, **lavanda pastel** que vira **violeta vivo** nas pontas, franja de lado e **uma antena longa (ahoge)** |
+| Presilhas | **duas estrelas douradas de 4 pontas** do lado direito dela (à esquerda de quem olha) |
+| Flor | **raminho de lavanda/áster** do outro lado |
+| Marca | **brilho roxo de 4 pontas** na bochecha, sob o olho |
 | Olhos | violeta, cílios longos |
-| Roupa | **moletom roxo-escuro largo** com cordões lilás |
-| Acessórios | **fone branco** no pescoço, gargantilha preta, **pingente de estrela dourada** |
+| Roupa | **moletom índigo-escuro largo** com cordões brancos |
+| Acessórios | **fone roxo e branco** no pescoço, gargantilha preta com **pingente de estrela dourada** |
 
 ## Paleta
 | Cor | Hex | Uso |
 |---|---|---|
-| Índigo noite | `#271f3f` | fundos, moletom |
-| Violeta | `#67528b` | cor principal da marca |
-| Lavanda | `#9a8ac7` | destaques e bordas |
-| Lilás claro | `#d9c7ef` | cabelo, textos claros |
-| Névoa | `#f3eff7` | fundo claro |
-| Dourado | `#f5c542` | acento (estrela): só em detalhes |
+| Noite | `#0b0a28` | fundos escuros |
+| Índigo | `#3d2c70` | moletom, sombras |
+| Violeta | `#51407f` | cor principal da marca |
+| Lavanda | `#9c78bc` | destaques, pontas do cabelo |
+| Lilás | `#c8acd6` | cabelo, textos claros |
+| Névoa | `#e7dff6` | fundo claro |
+| Dourado | `#d4a640` | acento (estrelas): só em detalhes |
 
 ## Arquivos
-- `oficial.png`: design de referência (seed 1020325757, ver `oficial.json`).
+- `oficial.png`: design de referência (seed 901205279, variação v05, ver `oficial.json`).
 - `perfil.png` / `perfil_redondo.png`: foto do canal (YouTube e Instagram).
 - `folha/`: expressões e poses (neutra, falando, surpresa, pensando, feliz, mistério, corpo inteiro, estúdio).
 - `paleta.png`: faixa de cores.
+- `antigo-v03/`: o primeiro design (cabelo longo), guardado só como histórico.
 
 ## Gerar mais
 Precisa do ComfyUI ligado (`systemctl --user start comfyui`):
