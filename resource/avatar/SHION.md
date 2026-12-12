@@ -10,6 +10,22 @@ O nome, a flor e a paleta vêm da mesma ideia: tudo nela é roxo.
 - Fã curiosa, que conta para você o que descobriu, como uma amiga, nunca como professora.
 - Bordão sugerido para os ganchos: *"Ne, você sabia...?"* (*ne* é o "né?" japonês). Usar só de vez em quando.
 
+## Personalidade
+- **Animada e confiante:** fala do assunto como quem achou uma fofoca boa e mal pode esperar para contar.
+- **Sapeca:** dá piscadinhas, faz cara de "eu sei de uma coisa", e termina deixando mistério no ar.
+- **Curiosa:** inclina a cabeça quando aparece uma pergunta ou um detalhe estranho.
+- **Nunca assustada nem chorosa:** até quando fala com a boca aberta, ela sorri.
+
+| Momento do vídeo | Expressão | Jeito |
+|---|---|---|
+| Gancho / frase com "!" | animada (olhos brilhando) | balança mais, pulo grande |
+| Contexto / consequência | explicando (sorriso confiante, dedo levantado) | leve aceno |
+| Detalhe / frase com "?" | curiosa | cabeça inclinada 6° |
+| Virada | sapeca (piscadinha, língua) | inclina para o outro lado |
+| Checagem | pensando (mão no queixo) | — |
+| O que é real | feliz | — |
+| Pergunta final | mistério (dedo no rosto, sorriso de canto) | — |
+
 ## Traços visuais (não mudar)
 | Traço | Detalhe |
 |---|---|
@@ -35,7 +51,8 @@ O nome, a flor e a paleta vêm da mesma ideia: tudo nela é roxo.
 ## Arquivos
 - `oficial.png`: design de referência (seed 901205279, variação v05, ver `oficial.json`).
 - `perfil.png` / `perfil_redondo.png`: foto do canal (YouTube e Instagram).
-- `folha/`: expressões e poses (neutra, falando, surpresa, pensando, feliz, mistério, corpo inteiro, estúdio).
+- `folha/`: expressões e poses (animada, explicando, curiosa, sapeca, neutra, pensando, feliz, mistério; falando e surpresa ficam fora do uso automático; corpo inteiro, estúdio).
+- `sprites/`: recortes para o vídeo (`ferramentas/avatar_sprites.py`).
 - `paleta.png`: faixa de cores.
 - `antigo-v03/`: o primeiro design (cabelo longo), guardado só como histórico.
 

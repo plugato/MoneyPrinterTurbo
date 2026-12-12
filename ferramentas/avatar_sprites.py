@@ -46,15 +46,21 @@ REGIOES = {
     "pensando": {"boca": ((632, 1000), (78, 58)), "orig": 0, "olhos": [(472, 822), (768, 786)]},
     "feliz":    {"boca": ((622, 982), (112, 72)), "orig": 2, "olhos": None},
     "misterio": {"boca": ((612, 982), (100, 62)), "orig": 0, "olhos": [(469, 829), (765, 786)]},
+    "animada":    {"boca": ((627, 1013), (88, 62)), "orig": 2, "olhos": [(453, 840), (767, 800)]},
+    "explicando": {"boca": ((643, 993), (98, 58)), "orig": 0, "olhos": [(473, 827), (780, 793)]},
+    "sapeca":     {"boca": ((613, 995), (98, 62)), "orig": 0, "olhos": [(480, 833), (800, 800)]},
+    "curiosa":    {"boca": ((633, 983), (92, 56)), "orig": 0, "olhos": [(480, 827), (773, 793)]},
 }
 PROMPT = {
     "b0": "(closed mouth:1.4), light smile",
-    "b1": "(parted lips:1.4), slightly open mouth, small mouth",
-    "b2": "(open mouth:1.4), talking",
+    # boca falando sempre sorrindo: o "O" redondo deixava cara de susto
+    "b1": "(smile:1.3), (parted lips:1.3), slightly open mouth, cheerful",
+    "b2": "(open mouth smile:1.4), :d, happy, cheerful talking",
     "o1": "(closed eyes:1.5), eyelashes, calm",
 }
 # sementes/força que deram certo em cada uma (o resto usa o padrão)
-AJUSTE = {("surpresa", "b0"): (33, 1.0), ("feliz", "b0"): (5, 1.0), ("feliz", "b1"): (6, 1.0), ("misterio", "b2"): (11, 1.0), ("pensando", "b2"): (4242, 0.9)}
+AJUSTE = {  # sementes escolhidas à mão
+    ("surpresa", "b0"): (33, 1.0), ("feliz", "b0"): (5, 1.0), ("feliz", "b1"): (6, 1.0), ("misterio", "b2"): (11, 1.0), ("pensando", "b2"): (4242, 0.9)}
 OLHO_R = (96, 66)
 
 

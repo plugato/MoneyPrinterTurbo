@@ -25,10 +25,25 @@ FPS = 30
 SOBRA = 24                    # parte do corpo abaixo da borda (o balanço não mostra o corte)
 BRILHO = (156, 120, 188)      # contorno lavanda que separa a Shion da cena
 
+# Personalidade: fã animada, confiante e um pouco sapeca, que conta o que
+# descobriu como amiga. Nunca assustada: "surpresa" e "falando" (sobrancelha
+# preocupada) ficaram fora do uso automático.
 # batida do roteiro do explicativo -> expressão
 EXPRESSAO = {
-    "gancho": "surpresa", "contexto": "falando", "detalhe": "pensando", "virada": "surpresa",
-    "consequencia": "neutra", "checagem": "pensando", "o_que_e_real": "feliz", "pergunta": "misterio",
+    "gancho": "animada", "contexto": "explicando", "detalhe": "curiosa", "virada": "sapeca",
+    "consequencia": "explicando", "checagem": "pensando", "o_que_e_real": "feliz", "pergunta": "misterio",
+}
+# jeito de cada expressão: inclinação da cabeça (graus, + = para a esquerda dela),
+# energia do balanço com a fala e "pulo" ao entrar
+JEITO = {
+    "animada":    {"incl": -2.0, "energia": 1.6, "pulo": 1.4},
+    "explicando": {"incl": 1.0, "energia": 1.0, "pulo": 0.8},
+    "curiosa":    {"incl": 6.0, "energia": 0.8, "pulo": 0.7},
+    "sapeca":     {"incl": -4.5, "energia": 1.2, "pulo": 1.2},
+    "pensando":   {"incl": 3.0, "energia": 0.7, "pulo": 0.6},
+    "feliz":      {"incl": -1.5, "energia": 1.4, "pulo": 1.3},
+    "misterio":   {"incl": 2.5, "energia": 0.8, "pulo": 0.9},
+    "neutra":     {"incl": 0.0, "energia": 1.0, "pulo": 0.8},
 }
 
 
@@ -94,6 +109,24 @@ def _piscadas(n: int, semente: int) -> np.ndarray:
     return p
 
 
+def _anterior(trocas: list[tuple[float, str]], t_troca: float) -> str:
+    ant = trocas[0][1]
+    for ti, ex in trocas:
+        if ti >= t_troca:
+            break
+        ant = ex
+    return ant
+
+
+def _girar(im: Image.Image, graus: float) -> Image.Image:
+    """Gira em torno da base (pescoço/peito), como quem inclina a cabeça."""
+    m = 60
+    pad = Image.new("RGBA", (im.width + 2 * m, im.height + m), (0, 0, 0, 0))
+    pad.paste(im, (m, m))
+    pad = pad.rotate(graus, resample=Image.Resampling.BICUBIC, center=(pad.width / 2, pad.height))
+    return pad
+
+
 def faixa(saida: str, voz: str, cenas: list[tuple[float, str]], total: float,
           largura: int = 440, margem_x: int = 18) -> str:
     """cenas = [(inicio_s, expressao_ou_batida), ...] em ordem. Escreve saida (.mov com alfa).
@@ -131,17 +164,26 @@ def faixa(saida: str, voz: str, cenas: list[tuple[float, str]], total: float,
         # entrada: sobe de baixo nos primeiros 0,55 s (ease-out)
         k = min(1.0, max(0.0, (t - 0.15) / 0.55))
         dy = (1 - (1 - (1 - k) ** 3)) * (ALT + 40)
-        # respiração + cabeça acompanhando a fala
-        dy += k_px * (4 * math.sin(2 * math.pi * t / 3.2) - 7 * float(suave[i]))
+        jeito = JEITO.get(expr, JEITO["neutra"])
+        # respiração + cabeça acompanhando a fala (mais energia quando animada)
+        dy += k_px * (4 * math.sin(2 * math.pi * t / 3.2) - 7 * jeito["energia"] * float(suave[i]))
         # "pulo" ao trocar de expressão
         dt = t - t_troca
         escala = 1.0
         if t_troca > 0 and dt < 0.3:
             p = math.sin(math.pi * dt / 0.3)
-            escala += 0.035 * p
-            dy -= 12 * k_px * p
+            escala += 0.035 * p * jeito["pulo"]
+            dy -= 12 * k_px * p * jeito["pulo"]
+        # inclinação: vai suave da expressão anterior para a nova, com leve balanço vivo
+        alvo = jeito["incl"]
+        ant = JEITO.get(_anterior(trocas, t_troca), JEITO["neutra"])["incl"]
+        q = min(1.0, dt / 0.35) if t_troca > 0 else 1.0
+        q = q * q * (3 - 2 * q)
+        ang = ant + (alvo - ant) * q + 0.8 * math.sin(2 * math.pi * t / 4.1) + 1.2 * jeito["energia"] * float(suave[i]) * math.sin(2 * math.pi * t * 0.9)
         if escala != 1.0:
             im = im.resize((round(im.width * escala), round(im.height * escala)), Image.Resampling.BILINEAR)
+        if abs(ang) > 0.05:
+            im = _girar(im, ang)
 
         quadro = Image.new("RGBA", (LARG, ALT), (0, 0, 0, 0))
         x = margem_x - (im.width - largura) // 2
@@ -170,12 +212,12 @@ def _srt(caminho: str) -> list[tuple[float, str]]:
 
 
 def expressoes_do_texto(blocos: list[tuple[float, str]]) -> list[tuple[float, str]]:
-    """Expressão por frase: abre surpresa, fecha em mistério; '?' pensa, '!' surpreende,
-    o meio alterna falando / neutra / feliz. Troca no máximo a cada ~2,5 s."""
+    """Expressão por frase: abre animada, fecha em mistério; '?' fica curiosa, '!' animada,
+    o meio alterna explicando / feliz / sapeca / neutra. Troca no máximo a cada ~2,5 s."""
     if not blocos:
         return [(0.0, "neutra")]
-    meio = ["falando", "neutra", "falando", "feliz"]
-    out: list[tuple[float, str]] = [(0.0, "surpresa")]
+    meio = ["explicando", "feliz", "explicando", "sapeca", "neutra"]
+    out: list[tuple[float, str]] = [(0.0, "animada")]
     j = 0
     for k, (t, txt) in enumerate(blocos[1:], 1):
         if t - out[-1][0] < 2.5:
@@ -183,9 +225,9 @@ def expressoes_do_texto(blocos: list[tuple[float, str]]) -> list[tuple[float, st
         if k >= len(blocos) - 2:
             ex = "misterio"
         elif "?" in txt:
-            ex = "pensando"
+            ex = "curiosa"
         elif "!" in txt:
-            ex = "surpresa"
+            ex = "animada"
         else:
             ex, j = meio[j % len(meio)], j + 1
         if ex != out[-1][1]:

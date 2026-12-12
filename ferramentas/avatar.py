@@ -43,6 +43,10 @@ NEGATIVO = (
     "cropped, worst quality, low quality, low score, bad score, average score, signature, "
     "watermark, username, blurry, child, loli, nsfw, cleavage, multiple girls, multiple views"
 )
+# para expressões de personalidade: tira o ar de susto/preocupação
+SEM_SUSTO = (
+    ", scared, frightened, worried, nervous, shocked, wide-eyed, constricted pupils, tears, frown, sad, anxious"
+)
 
 FOLHA = {
     "neutra": "gentle smile, looking at viewer, upper body, simple background, lavender background",
@@ -51,6 +55,11 @@ FOLHA = {
     "pensando": "(thinking:1.3), (hand on own chin:1.3), looking up, curious, upper body, simple background",
     "feliz": "(happy:1.3), (closed eyes:1.3), (open mouth smile:1.2), (peace sign:1.3), upper body, simple background",
     "misterio": "(smirk:1.2), (index finger to lips:1.4), (shushing:1.3), half-closed eyes, mysterious, dim purple light, upper body, dark background",
+    # personalidade: fã animada, confiante e sapeca (nunca assustada)
+    "animada": "(excited:1.3), (sparkling eyes:1.3), (:d:1.2), open mouth smile, light blush, leaning forward, energetic, looking at viewer, upper body, simple background",
+    "explicando": "(confident smile:1.4), (smug:1.1), (raised index finger:1.3), explaining, closed mouth, looking at viewer, upper body, simple background",
+    "sapeca": "(one eye closed:1.4), (wink:1.4), (playful smirk:1.3), tongue out, mischievous, looking at viewer, upper body, simple background",
+    "curiosa": "(curious:1.3), (head tilt:1.4), light smile, (raised eyebrow:1.2), interested, looking at viewer, upper body, simple background",
     "corpo": "full body, standing, waving, sneakers, black shorts, black thighhighs, simple background",
     "estudio": "sitting at desk, microphone, streaming setup, monitors, cozy room at night, neon purple lights, upper body",
 }
