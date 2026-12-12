@@ -20,6 +20,7 @@ import unicodedata
 
 from pydub import AudioSegment
 
+from app.explicador import avatar as AVATAR
 from app.explicador import sfx as SFX
 
 FPS = 30
@@ -129,7 +130,8 @@ def _ass(eventos: list, path: str):
                 f.write(f"Dialogue: 0,{_ass_time(a)},{_ass_time(end)},K,,0,0,0,,{pop}{' '.join(partes)}\n")
 
 
-def compor(pasta: str, musica: str | None = None) -> str:
+def compor(pasta: str, musica: str | None = None, avatar: bool | None = None) -> str:
+    """avatar: None = o que o roteiro pedir (padrão: sim, se houver sprites)."""
     rot = json.load(open(os.path.join(pasta, "roteiro.json"), encoding="utf-8"))
     plano = json.load(open(os.path.join(pasta, "plano.json"), encoding="utf-8"))
     tmp = os.path.join(pasta, "tmp")
@@ -183,6 +185,14 @@ def compor(pasta: str, musica: str | None = None) -> str:
     fx_path = os.path.join(tmp, "fx.wav")
     fx.export(fx_path, format="wav")
 
+    if avatar is None:
+        avatar = bool(rot.get("avatar", True))
+    avatar = avatar and AVATAR.disponivel()
+    faixa = None
+    if avatar:
+        cenas = [(inicio_cena[c["id"]], c.get("batida", "")) for c in rot["cenas"]]
+        faixa = AVATAR.faixa(os.path.join(tmp, "avatar.mov"), voz_path, cenas, total)
+
     ass = os.path.join(tmp, "legendas.ass")
     _ass(eventos, ass)
 
@@ -206,7 +216,12 @@ def compor(pasta: str, musica: str | None = None) -> str:
                   "[v1][2:a][md]amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.95[a]")
     else:
         audio += "[v1][2:a]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a];[v2]anullsink"
-    cmd += ["-filter_complex", f"[0:v]{POS},subtitles={ass}:fontsdir={FONT_DIR}[v];{audio}",
+    video_f = f"[0:v]{POS}"
+    if faixa:
+        idx = 4 if musica else 3
+        cmd += ["-i", faixa]
+        video_f += f"[p];[p][{idx}:v]overlay=0:H-h:format=auto"
+    cmd += ["-filter_complex", f"{video_f},subtitles={ass}:fontsdir={FONT_DIR}[v];{audio}",
             "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-crf", "18", "-preset", "slow", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "192k", "-t", f"{total:.2f}", "-movflags", "+faststart", saida]
     _run(cmd)

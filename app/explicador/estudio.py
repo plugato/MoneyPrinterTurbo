@@ -151,7 +151,7 @@ def produce(item: dict) -> dict:
 
     # 4. montagem
     logger.info(f"explicativo #{item['id']}: montando")
-    final = compor.compor(p, None if cfg.get("musica", True) else "")
+    final = compor.compor(p, None if cfg.get("musica", True) else "", avatar=cfg.get("avatar", True))
     tags = rot.get("hashtags") or []
     return {
         "task_id": f"explicativo-{item['id']}",

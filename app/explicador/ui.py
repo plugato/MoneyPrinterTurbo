@@ -193,7 +193,10 @@ def tab():
     qual_label = c3.radio("Qualidade", list(QUALIDADES),
                           index=list(QUALIDADES.values()).index(cfg.get("qualidade", "final")))
     musica = c4.checkbox("Música", value=cfg.get("musica", True))
-    cfg_novo = {"llm": LLMS[llm_label], "voz": voz, "qualidade": QUALIDADES[qual_label], "musica": musica}
+    shion = c4.checkbox("Shion", value=cfg.get("avatar", True),
+                        help="A narradora do canal no canto do vídeo, mudando de expressão e mexendo a boca com a voz")
+    cfg_novo = {"llm": LLMS[llm_label], "voz": voz, "qualidade": QUALIDADES[qual_label], "musica": musica,
+                "avatar": shion}
     _catalogo()
 
     # ---------------------------------------------------------- 3. roteiro
