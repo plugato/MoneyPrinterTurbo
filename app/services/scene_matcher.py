@@ -58,11 +58,14 @@ def _slots(cues, duration: float, clip_duration: float = TARGET_SCENE) -> list[d
     juntam à seguinte e frases longas são divididas. Legenda palavra por
     palavra: as palavras são agrupadas até uma pontuação ou ~3 s.
     """
-    target = max(MIN_SCENE, float(clip_duration or TARGET_SCENE))
+    target = max(1.2, float(clip_duration or TARGET_SCENE))
+    # Ritmo rápido (shorts, ~2 s por cena): cenas mínimas e máximas proporcionais.
+    min_scene = min(MIN_SCENE, target * 0.6)
+    max_scene = max(min_scene + 0.6, min(MAX_SCENE, target * 1.5))
     groups, cur = [], None
     for start, end, text in cues:
-        short_phrase = (end - start) < MIN_SCENE and (end - start) >= 0.9
-        if cur is None and short_phrase and groups and end - groups[-1][0] <= MAX_SCENE + 0.5:
+        short_phrase = (end - start) < min_scene and (end - start) >= 0.9
+        if cur is None and short_phrase and groups and end - groups[-1][0] <= max_scene + 0.5:
             # Trecho curto (ex.: "calado e corajoso") fecha a frase anterior.
             groups[-1][1], groups[-1][2] = end, f"{groups[-1][2]} {text.strip()}"
             continue
@@ -73,11 +76,11 @@ def _slots(cues, duration: float, clip_duration: float = TARGET_SCENE) -> list[d
         length = cur[1] - cur[0]
         phrase_cue = (end - start) >= 0.9
         punct = text.strip()[-1:] in ".!?…,;:"
-        if length >= MIN_SCENE and (phrase_cue or punct or length >= target):
+        if length >= min_scene and (phrase_cue or punct or length >= target):
             groups.append(cur)
             cur = None
     if cur is not None:
-        if groups and cur[1] - cur[0] < MIN_SCENE:
+        if groups and cur[1] - cur[0] < min_scene:
             groups[-1][1], groups[-1][2] = cur[1], f"{groups[-1][2]} {cur[2]}"
         else:
             groups.append(cur)
@@ -92,7 +95,7 @@ def _slots(cues, duration: float, clip_duration: float = TARGET_SCENE) -> list[d
 
     slots = []
     for start, end, text in groups:
-        parts = max(1, math.ceil((end - start) / MAX_SCENE)) if end - start > MAX_SCENE else 1
+        parts = max(1, math.ceil((end - start) / max_scene)) if end - start > max_scene else 1
         step = (end - start) / parts
         for p in range(parts):
             slots.append({

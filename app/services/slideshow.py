@@ -123,14 +123,23 @@ def supports(paths: list[str]) -> bool:
     return bool(paths) and all(p.lower().endswith(IMAGE_EXTS) and os.path.isfile(p) for p in paths)
 
 
+# Shorts (vídeo vertical): ritmo de rede social. Cortes quase secos e um "soco"
+# de zoom no começo de cada cena, que marca cada fato novo da narração.
+SHORT_CROSSFADE = 0.12
+PUNCH = 0.10   # começa 10% mais perto e volta ao normal em PUNCH_TIME
+PUNCH_TIME = 0.28
+
+
 def _frame_function(scenes, size, total):
+    vertical = size[1] > size[0]
+    crossfade = SHORT_CROSSFADE if vertical else CROSSFADE
     starts, t = [], 0.0
     for _, d in scenes:
         starts.append(t)
         t += d
     cache: dict[int, object] = {}  # carregado sob demanda: cada parte só abre as suas cenas
     moves = [_move_for(i, p) for i, (p, _) in enumerate(scenes)]
-    half = CROSSFADE / 2
+    half = crossfade / 2
 
     def media(i: int):
         if i not in cache:
@@ -152,7 +161,7 @@ def _frame_function(scenes, size, total):
 
     def frame_of(i: int, t: float) -> np.ndarray:
         d = scenes[i][1] if i < len(scenes) - 1 else total - starts[i]
-        lin = min(max((t - starts[i] + half) / (d + CROSSFADE), 0.0), 1.0)
+        lin = min(max((t - starts[i] + half) / (d + crossfade), 0.0), 1.0)
         m = media(i)
         if isinstance(m, _Footage):
             return m.frame(t - starts[i] + half)
@@ -166,7 +175,10 @@ def _frame_function(scenes, size, total):
         # O movimento cobre a cena + metade da transição de cada lado.
         x = _ease(lin)
         z0, z1, x0, x1, y0, y1 = moves[i]
-        return _warp(m, z0 + (z1 - z0) * x, x0 + (x1 - x0) * x, y0 + (y1 - y0) * x)
+        z = z0 + (z1 - z0) * x
+        if vertical and i > 0:
+            z *= 1 + PUNCH * (1 - _ease((t - starts[i]) / PUNCH_TIME))
+        return _warp(m, z, x0 + (x1 - x0) * x, y0 + (y1 - y0) * x)
 
     def make_frame(t: float) -> np.ndarray:
         i = max(0, min(len(scenes) - 1, int(np.searchsorted(starts, t, side="right")) - 1))
@@ -174,10 +186,10 @@ def _frame_function(scenes, size, total):
         # Dissolve centrado no corte entre a cena i e a vizinha.
         nxt = i + 1
         if nxt < len(scenes) and t > starts[nxt] - half:
-            w = _ease((t - (starts[nxt] - half)) / CROSSFADE)
+            w = _ease((t - (starts[nxt] - half)) / crossfade)
             frame = (frame * (1 - w) + frame_of(nxt, t) * w).astype(np.uint8)
         elif i > 0 and t < starts[i] + half:
-            w = _ease((t - (starts[i] - half)) / CROSSFADE)
+            w = _ease((t - (starts[i] - half)) / crossfade)
             frame = (frame_of(i - 1, t) * (1 - w) + frame * w).astype(np.uint8)
         return frame
 

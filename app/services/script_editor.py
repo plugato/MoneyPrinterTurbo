@@ -13,6 +13,16 @@ from loguru import logger
 from app.services import llm
 
 
+def _licoes() -> str:
+    try:
+        from app.estudio import retencao
+
+        txt = retencao.licoes()
+        return f"\n{txt}\n" if txt else ""
+    except Exception:
+        return ""
+
+
 def _prompt(script: str, tema: str, anime: str) -> str:
     return f"""Você é o revisor de roteiro de um canal de shorts de anime (25 a 35 segundos).
 
@@ -27,6 +37,8 @@ Confira e corrija:
 3. Gancho: a primeira frase deve gerar curiosidade SEM entregar a resposta final.
 4. Se o conteúdo ainda não saiu no anime, deixe claro que é do mangá.
 5. Tamanho: 60 a 80 palavras (se passar, corte o fato menos forte). Linguagem falada, frases curtas.
+6. Ritmo: nenhuma frase de "enrolação" (promessa longa, "fica até o fim", explicação antes do fato); cada frase traz algo novo.
+{_licoes()}
 Mantenha o estilo, a estrutura e o final em pergunta. Não acrescente nada que não seja necessário.
 
 Responda APENAS com JSON:

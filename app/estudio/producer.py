@@ -59,7 +59,8 @@ def build_params(item: dict, voice_name: str | None = None) -> VideoParams:
         video_aspect="9:16",
         video_fit_mode=ui.get("video_fit_mode") or "cover",
         image_motion=ui.get("image_motion") or "zoom",
-        video_clip_duration=int(ui.get("video_clip_duration") or 3),
+        # Shorts do Estúdio: uma cena a cada ~2 s (estudio_short_cena no config.toml).
+        video_clip_duration=int(config.app.get("estudio_short_cena", 2)),
         video_concat_mode="random",
         video_transition_mode=ui.get("video_transition_mode") or "None",
         video_count=1,
@@ -120,8 +121,12 @@ Responda APENAS com JSON: {{"titulo": "...", "descricao": "...", "tags": ["...",
         logger.warning(f"estudio: metadados falharam: {exc}")
         data = {}
     tags = [re.sub(r"[^\w]", "", t, flags=re.UNICODE) for t in data.get("tags") or []]
+    titulo = data.get("titulo") or item["tema"]
+    parte = int((item.get("extra") or {}).get("parte") or 1)
+    if parte > 1 and f"parte {parte}" not in titulo.lower():
+        titulo = f"{titulo} (Parte {parte})"
     return {
-        "titulo": (data.get("titulo") or item["tema"])[:100],
+        "titulo": titulo[:100],
         "descricao": data.get("descricao") or item["tema"],
         "tags": [t for t in tags if t][:12],
     }

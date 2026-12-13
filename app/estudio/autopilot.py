@@ -125,9 +125,23 @@ def run_if_due() -> bool:
     cfg["ultima_execucao"] = today
     save(cfg)  # marca antes: uma falha não vira loop de chamadas ao LLM
     qtd = max(1, int(cfg.get("quantidade") or 2))
+    # Dia sim, dia não, uma das vagas vai para a parte 2 de um vídeo campeão.
+    partes = []
+    if qtd >= 2 and cfg.get("ultima_parte2") != (datetime.now(publisher.tz()).date().toordinal() - 1):
+        try:
+            from app.estudio import continuacao
+
+            partes = continuacao.criar(limite=1)
+            if partes:
+                cfg["ultima_parte2"] = datetime.now(publisher.tz()).date().toordinal()
+                save(cfg)
+        except Exception as exc:
+            logger.warning(f"estudio: parte 2 falhou: {exc}")
     try:
-        ids = make_pauta(count=max(6, qtd * 3), focus=cfg.get("foco", ""), queue=qtd)
-        logger.success(f"estudio: piloto automático gerou {len(ids)} ideias e pôs {qtd} na fila")
+        fila = qtd - len(partes)
+        ids = make_pauta(count=max(6, qtd * 3), focus=cfg.get("foco", ""), queue=fila)
+        logger.success(f"estudio: piloto automático gerou {len(ids)} ideias e pôs {fila} na fila"
+                       + (f" (+ parte 2 de #{partes[0][0]})" if partes else ""))
     except Exception as exc:
         logger.error(f"estudio: piloto automático falhou: {exc}")
     return True

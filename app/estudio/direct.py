@@ -588,6 +588,16 @@ def youtube_retention(ids: list[str]) -> dict:
     return out
 
 
+def youtube_curve(video_id: str) -> list[tuple[float, float]]:
+    """Curva de retenção: [(fração do vídeo 0-1, fração do público ainda assistindo)].
+    Vazia enquanto o YouTube não junta dados suficientes do vídeo."""
+    resp = requests.get("https://youtubeanalytics.googleapis.com/v2/reports", params={
+        "ids": "channel==MINE", "startDate": "2020-01-01", "endDate": datetime.now().strftime("%Y-%m-%d"),
+        "metrics": "audienceWatchRatio", "dimensions": "elapsedVideoTimeRatio", "filters": f"video=={video_id}",
+    }, headers={"Authorization": f"Bearer {_yt_token()}"}, timeout=60)
+    return [(float(a), float(b)) for a, b in (_check(resp, "YouTube Analytics").get("rows") or [])]
+
+
 def refresh_metrics(items: list[dict]) -> int:
     yt_ids = {}
     for it in items:
@@ -620,6 +630,15 @@ def refresh_metrics(items: list[dict]) -> int:
             antes = (it.get("extra") or {}).get("metricas", {}).get("youtube") or {}
             metricas["youtube"].update({k: antes[k] for k in ("retencao", "seg_medios", "inscritos") if k in antes})
             metricas["youtube"].update(yt_ret.get(vid) or {})
+            if yt_ret.get(vid):  # a curva muda nos primeiros dias: atualiza junto
+                try:
+                    from app.estudio import retencao
+                    curva = youtube_curve(vid)
+                    if curva:
+                        extra["curva"] = curva
+                        extra["quedas"] = retencao.quedas(it, curva, duracao_video(it))
+                except Exception as exc:
+                    logger.info(f"estudio: curva de retenção de #{it['id']} indisponível: {str(exc)[:120]}")
             status = yt_data[vid].get("status") or {}
             if status.get("privacyStatus") == "private" and not status.get("publishAt"):
                 extra.setdefault("falhas", {})["youtube"] = (
