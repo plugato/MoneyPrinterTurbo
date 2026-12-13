@@ -19,7 +19,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 import requests
 from loguru import logger
 
-from app.estudio import comentario, db
+from app.estudio import comentario, db, playlists
 
 GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
@@ -469,6 +469,7 @@ def publish_due(item: dict, force: bool = False) -> dict:
                 if ig["tentativas"] >= IG_MAX_TRIES:
                     ig["estado"] = "erro"
     comentario.comentar(item, state)
+    playlists.organizar(item, state)
     pending = [p for p, s in state.items() if s.get("estado") in ("agendado", "pendente")]
     if pending:
         return _save_state(item, state)
