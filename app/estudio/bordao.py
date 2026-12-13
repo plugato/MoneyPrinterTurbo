@@ -1,4 +1,4 @@
-"""Bordão da Shion no começo da narração: "Ne, você sabia?".
+"""Bordão da Shion logo depois do gancho: "Ne, você sabia?".
 
 "Ne" (ね) é o "ei / né?" japonês. Liga/desliga com estudio_bordao no
 config.toml (padrão: ligado).
@@ -17,11 +17,18 @@ def ligado() -> bool:
 
 
 def aplicar(texto: str) -> str:
-    """Põe o bordão antes da primeira frase (sem duplicar)."""
-    t = (texto or "").lstrip()
-    if not t or not ligado() or re.match(r"ne[,!]?\s", t, flags=re.I):
+    """Põe o bordão logo DEPOIS do gancho (sem duplicar).
+
+    O gancho fica no primeiro segundo, que é quando a pessoa decide se pula o Short;
+    o bordão entra em seguida, como marca da Shion.
+    """
+    t = (texto or "").strip()
+    if not t or not ligado() or re.search(r"\bne,\s+voc[eê]\s+sabia", t, flags=re.I):
         return texto
     m = re.match(r"(e\s+)?voc[eê]\s+sabia\b", t, flags=re.I)
-    if m:  # "Você sabia que..." vira "Ne, você sabia que..."
+    if m:  # "Você sabia que..." já é o gancho: vira "Ne, você sabia que..."
         return "Ne, você sabia" + t[m.end():]
-    return f"{BORDAO} {t}"
+    partes = re.split(r"(?<=[.!?…])\s+", t, maxsplit=1)
+    if len(partes) == 1:
+        return f"{t} {BORDAO}"
+    return f"{partes[0]} {BORDAO} {partes[1]}"

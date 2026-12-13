@@ -2,7 +2,7 @@
 
 Corrigir depois da voz pronta custaria uma narração da cota do Gemini; aqui
 é só texto. Checa erros de fato, frases que não fazem sentido, gancho que
-entrega o final cedo demais e tamanho (30-45 s ≈ 90-120 palavras).
+entrega o final cedo demais e tamanho (25-35 s ≈ 60-80 palavras).
 """
 
 import json
@@ -14,7 +14,7 @@ from app.services import llm
 
 
 def _prompt(script: str, tema: str, anime: str) -> str:
-    return f"""Você é o revisor de roteiro de um canal de shorts de anime (30 a 45 segundos).
+    return f"""Você é o revisor de roteiro de um canal de shorts de anime (25 a 35 segundos).
 
 Anime: {anime}
 Tema: {tema}
@@ -26,7 +26,7 @@ Confira e corrija:
 2. Frases sem sentido, repetidas ou com erro de digitação (ex.: "do pior ao pior").
 3. Gancho: a primeira frase deve gerar curiosidade SEM entregar a resposta final.
 4. Se o conteúdo ainda não saiu no anime, deixe claro que é do mangá.
-5. Tamanho: 90 a 120 palavras. Linguagem falada, frases curtas.
+5. Tamanho: 60 a 80 palavras (se passar, corte o fato menos forte). Linguagem falada, frases curtas.
 Mantenha o estilo, a estrutura e o final em pergunta. Não acrescente nada que não seja necessário.
 
 Responda APENAS com JSON:

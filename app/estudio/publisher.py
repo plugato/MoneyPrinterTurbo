@@ -432,8 +432,23 @@ def performance_summary(limit: int = 30) -> str:
             for k, v in sorted(d.items(), key=lambda kv: -sum(kv[1]) / len(kv[1]))
         )
 
+    def ret(i):
+        return ((i.get("extra") or {}).get("metricas") or {}).get("youtube", {}).get("retencao")
+
     def linha(i):
-        return f"\"{i['tema']}\" (gancho: \"{i.get('gancho') or ''}\") = {total_views(i)} views"
+        r = ret(i)
+        return (f"\"{i['tema']}\" (gancho: \"{i.get('gancho') or ''}\") = {total_views(i)} views"
+                + (f", {r:.0f}% assistido em média" if r is not None else ""))
+
+    com_ret = sorted((i for i in items if ret(i) is not None), key=ret, reverse=True)
+    retencao = ""
+    if len(com_ret) >= 3:
+        retencao = (
+            "RETENÇÃO (o que o YouTube usa para mostrar o Short a mais gente; acima de 80% é bom):\n"
+            + "Mais assistidos até o fim: " + "; ".join(f"\"{i['tema']}\" {ret(i):.0f}%" for i in com_ret[:3]) + "\n"
+            + "Mais abandonados: " + "; ".join(f"\"{i['tema']}\" {ret(i):.0f}%" for i in com_ret[-3:]) + "\n"
+            + "Dê mais peso à retenção do que às views ao escolher o estilo.\n"
+        )
 
     regras = []
     for fmt, v in by_fmt.items():
@@ -449,6 +464,7 @@ def performance_summary(limit: int = 30) -> str:
         + "FRACASSOS:\n" + "\n".join(linha(i) for i in low) + "\n"
         + "Média por formato: " + avg(by_fmt) + "\n"
         + "Média por anime: " + avg(by_anime) + "\n"
+        + retencao
         + ("Regras tiradas dos números:\n" + "\n".join(regras) + "\n" if regras else "")
         + "Copie o que os campeões têm em comum (tipo de tema, jeito do gancho, anime) e evite o padrão "
           "dos fracassos. Mantenha alguma variedade para continuar testando."

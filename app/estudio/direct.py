@@ -27,7 +27,8 @@ GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
 YT_API = "https://www.googleapis.com/youtube/v3"
 YT_UPLOAD = "https://www.googleapis.com/upload/youtube/v3/videos"
 # force-ssl é exigido para comentar (commentThreads.insert)
-YT_SCOPE = "https://www.googleapis.com/auth/youtube https://www.googleapis.com/auth/youtube.force-ssl"
+YT_SCOPE = ("https://www.googleapis.com/auth/youtube https://www.googleapis.com/auth/youtube.force-ssl "
+            "https://www.googleapis.com/auth/yt-analytics.readonly")
 YT_REDIRECT = "http://localhost:8501"
 OAUTH_STATE = "estudio-youtube"
 IG_DEFAULT_HOST = "graph.instagram.com"
@@ -546,6 +547,26 @@ def publish_due(item: dict, force: bool = False) -> dict:
     return db.get(item["id"]) or item
 
 
+def youtube_retention(ids: list[str]) -> dict:
+    """Retenção por vídeo (YouTube Analytics): {id: {"retencao": % médio assistido,
+    "seg_medios": segundos médios, "inscritos": inscritos ganhos}}. Precisa do escopo
+    yt-analytics.readonly (reconectar o YouTube uma vez)."""
+    out: dict = {}
+    for k in range(0, len(ids), 50):
+        lote = ids[k:k + 50]
+        resp = requests.get("https://youtubeanalytics.googleapis.com/v2/reports", params={
+            "ids": "channel==MINE", "startDate": "2020-01-01",
+            "endDate": datetime.now().strftime("%Y-%m-%d"),
+            "metrics": "averageViewPercentage,averageViewDuration,subscribersGained",
+            "dimensions": "video", "filters": "video==" + ",".join(lote),
+        }, headers={"Authorization": f"Bearer {_yt_token()}"}, timeout=60)
+        data = _check(resp, "YouTube Analytics")
+        for row in data.get("rows") or []:
+            out[row[0]] = {"retencao": round(float(row[1]), 1), "seg_medios": int(row[2]),
+                           "inscritos": int(row[3])}
+    return out
+
+
 def refresh_metrics(items: list[dict]) -> int:
     yt_ids = {}
     for it in items:
@@ -558,6 +579,12 @@ def refresh_metrics(items: list[dict]) -> int:
             yt_data = youtube_videos(list(yt_ids))
         except Exception as exc:
             logger.warning(f"estudio: métricas do YouTube indisponíveis: {exc}")
+    yt_ret = {}
+    if yt_data:
+        try:
+            yt_ret = youtube_retention(list(yt_data))
+        except Exception as exc:  # sem o escopo de Analytics: segue só com views
+            logger.info(f"estudio: retenção do YouTube indisponível (reconecte o YouTube): {str(exc)[:150]}")
     done = 0
     for it in items:
         state = _state(it)
@@ -569,6 +596,9 @@ def refresh_metrics(items: list[dict]) -> int:
             metricas["youtube"] = {k: int(st[s]) for k, s in
                                    (("views", "viewCount"), ("likes", "likeCount"), ("comments", "commentCount"))
                                    if st.get(s) is not None}
+            antes = (it.get("extra") or {}).get("metricas", {}).get("youtube") or {}
+            metricas["youtube"].update({k: antes[k] for k in ("retencao", "seg_medios", "inscritos") if k in antes})
+            metricas["youtube"].update(yt_ret.get(vid) or {})
             status = yt_data[vid].get("status") or {}
             if status.get("privacyStatus") == "private" and not status.get("publishAt"):
                 extra.setdefault("falhas", {})["youtube"] = (

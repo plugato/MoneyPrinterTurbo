@@ -34,7 +34,7 @@ def recent_topics(limit: int = 60) -> list[str]:
 def make_pauta(count: int, focus: str = "", anime: str = "", queue: int = 0, longo: bool = False) -> list[int]:
     """Gera ideias (com feedback de desempenho) e põe `queue` delas na fila."""
     preferidos = list(episodes.library()) if longo else None
-    ideas, _ = topic_ideas.generate_ideas(
+    ideas, animes = topic_ideas.generate_ideas(
         count=count,
         language="pt-BR",
         focus=focus,
@@ -44,6 +44,8 @@ def make_pauta(count: int, focus: str = "", anime: str = "", queue: int = 0, lon
         longo=longo,
         preferidos=preferidos,
     )
+    if not longo and not anime:
+        ideas = _variar(ideas, animes, queue)
     ids = db.add_ideas(ideas)
     if longo:
         for vid in ids:
@@ -51,6 +53,25 @@ def make_pauta(count: int, focus: str = "", anime: str = "", queue: int = 0, lon
     for vid in ids[:queue]:
         db.update(vid, status=db.STATUS_FILA)
     return ids
+
+
+def _variar(ideas: list[dict], animes: list[dict], n: int) -> list[dict]:
+    """Reordena para as `n` primeiras (as que vão para a fila) serem de animes
+    diferentes, com pelo menos uma de anime passando agora."""
+    no_ar = {a["titulo"].lower() for a in animes if a.get("status") == "RELEASING"}
+    resto, escolhidas, vistos = list(ideas), [], set()
+    def pega(cond):
+        for i in resto:
+            nome = (i.get("anime") or "").lower()
+            if nome not in vistos and cond(nome):
+                resto.remove(i); escolhidas.append(i); vistos.add(nome)
+                return True
+        return False
+    if n > 0:
+        pega(lambda nome: nome in no_ar)
+    while len(escolhidas) < n and pega(lambda nome: True):
+        pass
+    return escolhidas + resto
 
 
 def long_due(cfg: dict, now: datetime | None = None) -> bool:

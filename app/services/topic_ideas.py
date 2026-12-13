@@ -85,6 +85,7 @@ def _build_prompt(
     catalog = "\n".join(
         f"- {a['titulo']}"
         + (f" ({a['titulo_en']})" if a["titulo_en"] and a["titulo_en"] != a["titulo"] else "")
+        + (" [PASSANDO AGORA]" if a["status"] == "RELEASING" else "")
         + f" | {', '.join(a['generos'][:4])} | {a['status']} | {a['sinopse'][:250]}"
         for a in animes
     )
@@ -109,9 +110,13 @@ Animes disponíveis (AniList):
 Animes em alta agora (AniList):
 {catalog}
 {focus_line}
-Crie {count} ideias de vídeo curto (30-45 s) que tenham alta chance de viralizar.
+Crie {count} ideias de vídeo curto (25-35 s, um fato forte por vídeo) que tenham alta chance de viralizar.
 Regras:
-- Cada ideia é sobre UM anime da lista (pode repetir os mais fortes).
+- Cada ideia é sobre UM anime da lista.
+- Pelo menos metade das ideias deve ser de animes [PASSANDO AGORA]: tem gente
+  procurando por eles todo dia, é o que tira o canal da bolha. Entre eles,
+  prefira os que o público brasileiro mais conhece.
+- No máximo 2 ideias do mesmo anime.
 - Tema específico, nunca genérico: um detalhe escondido, teoria, comparação,
   momento marcante, curiosidade de produção, ligação com algo real (lenda, pessoa,
   lugar ou fato que inspirou), ranking curto, "você percebeu...?".
