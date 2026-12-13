@@ -107,7 +107,7 @@ if not _worker_alive():
     )
 
 tabs = st.tabs(["💡 Pauta", "🧊 Explicativo 3D", "⏳ Produção", "👀 Revisão", "📅 Agenda", "📈 Resultados",
-                "🤖 Piloto automático", "🔗 Contas", "📼 Episódios", "💬 Comentários"])
+                "🤖 Piloto automático", "🔗 Contas", "📼 Episódios", "💬 Comentários", "📱 TikTok"])
 
 if publisher.destino() == "direto":
     _faltam = [n for n, ok in (("YouTube", direct.youtube_ready()), ("Instagram", direct.instagram_ready()))
@@ -675,3 +675,32 @@ with tabs[9]:
             for d in sorted(enviadas, key=lambda d: -d.get("enviada_em", 0))[:30]:
                 st.markdown(f"**@{d['autor'].lstrip('@')}**: {d['texto']}  \n💜 **Shion**: {d['resposta']}")
 
+
+with tabs[10]:
+    import os as _os
+
+    from app.estudio import tiktok
+
+    st.caption("O TikTok só libera postagem automática depois de aprovar o app, então aqui fica tudo pronto: "
+               "baixe o vídeo, copie a legenda, poste no TikTok e marque como postado. "
+               "Dica: poste no mesmo horário do YouTube (12h ou 19h).")
+    itens_tt = tiktok.para_postar()
+    faltam = [i for i in itens_tt if not (i.get("extra") or {}).get("tiktok")]
+    st.markdown(f"**{len(faltam)} vídeo(s) ainda não postados no TikTok.**")
+    for it in itens_tt[:30]:
+        feito = bool((it.get("extra") or {}).get("tiktok"))
+        with st.expander(("✅ " if feito else "📱 ") + (it.get("titulo") or it["tema"]), expanded=False):
+            if _os.path.isfile(it["video_path"]):
+                with open(it["video_path"], "rb") as fh:
+                    st.download_button("⬇️ Baixar vídeo", fh.read(), file_name=f"neshion-{it['id']}.mp4",
+                                       mime="video/mp4", key=f"tt_dl_{it['id']}")
+            else:
+                st.warning("Arquivo do vídeo não existe mais.")
+            st.code(tiktok.legenda(it), language=None)
+            if feito:
+                if st.button("Desmarcar", key=f"tt_un_{it['id']}"):
+                    tiktok.marcar(it["id"], False)
+                    st.rerun()
+            elif st.button("Marquei como postado", key=f"tt_ok_{it['id']}", type="primary"):
+                tiktok.marcar(it["id"])
+                st.rerun()
