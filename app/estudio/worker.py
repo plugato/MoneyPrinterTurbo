@@ -26,7 +26,8 @@ MAX_TENTATIVAS = 2
 METRICS_EVERY = 3600
 SYNC_EVERY = 300
 
-_last = {"metrics": 0.0, "sync": 0.0}
+_last = {"metrics": 0.0, "sync": 0.0, "respostas": 0.0}
+RESPOSTAS_EVERY = 1800
 
 
 def produce_next() -> bool:
@@ -64,6 +65,15 @@ def housekeeping() -> None:
         _last["metrics"] = now
         publisher.refresh_post_metrics()
         publisher.refresh_tokens()
+    if now - _last["respostas"] > RESPOSTAS_EVERY:
+        _last["respostas"] = now
+        try:
+            from app.estudio import respostas
+            n = respostas.buscar()
+            if n:
+                logger.info(f"estudio: {n} comentário(s) novo(s) com resposta da Shion para aprovar")
+        except Exception as exc:
+            logger.warning(f"estudio: respostas aos comentários falharam: {exc}")
 
 
 def _housekeeping_loop():

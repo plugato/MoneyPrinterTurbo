@@ -107,7 +107,7 @@ if not _worker_alive():
     )
 
 tabs = st.tabs(["💡 Pauta", "🧊 Explicativo 3D", "⏳ Produção", "👀 Revisão", "📅 Agenda", "📈 Resultados",
-                "🤖 Piloto automático", "🔗 Contas", "📼 Episódios"])
+                "🤖 Piloto automático", "🔗 Contas", "📼 Episódios", "💬 Comentários"])
 
 if publisher.destino() == "direto":
     _faltam = [n for n, ok in (("YouTube", direct.youtube_ready()), ("Instagram", direct.instagram_ready()))
@@ -606,3 +606,52 @@ with tabs[8]:
                                "Legenda": {"pronta": "✅ pronta", "arquivo": "✅ arquivo", "embutida": "✅ embutida",
                                            "whisper": "⏳ vai transcrever"}.get(leg, leg)})
             st.dataframe(pd.DataFrame(linhas), hide_index=True, width="stretch")
+
+
+with tabs[9]:
+    from app.estudio import respostas
+
+    st.caption("A Shion escreve uma resposta para cada comentário novo do público (YouTube e Instagram). "
+               "Confira, ajuste se quiser e envie. O Estúdio procura comentários novos a cada 30 minutos.")
+    c1, c2 = st.columns([1, 3])
+    if c1.button("🔄 Procurar comentários agora"):
+        with st.spinner("Lendo comentários e escrevendo respostas..."):
+            n = respostas.buscar()
+        st.success(f"{n} comentário(s) novo(s).")
+    if respostas.automatico():
+        c2.info("Modo automático ligado (estudio_respostas_auto): as respostas saem sem aprovação.")
+    fila_resp = respostas.pendentes()
+    if not fila_resp:
+        st.info("Nenhum comentário esperando resposta. 💜")
+    else:
+        if st.button(f"✅ Enviar todas ({len(fila_resp)})", type="primary"):
+            for chave, d in fila_resp:
+                if d.get("resposta"):
+                    respostas.enviar(chave)
+            st.rerun()
+    for chave, d in fila_resp:
+        it = db.get(d["item"]) if d.get("item") else None
+        icone = "▶️ YouTube" if d["plat"] == "youtube" else "📸 Instagram"
+        with st.container(border=True):
+            st.markdown(f"**{icone}** · {(it or {}).get('titulo') or 'vídeo do canal'}")
+            if d.get("contexto"):
+                st.caption(f"Em resposta a: {d['contexto'][:200]}")
+            st.markdown(f"**@{d['autor'].lstrip('@')}**: {d['texto']}")
+            txt = st.text_area("Resposta da Shion", d.get("resposta", ""), key=f"resp_{chave}", height=80)
+            if d.get("estado") == "erro":
+                st.error(f"Falhou da última vez: {d.get('erro')}")
+            b1, b2, _ = st.columns([1, 1, 4])
+            if b1.button("Responder", key=f"env_{chave}", type="primary"):
+                r = respostas.enviar(chave, txt)
+                (st.success if r["estado"] == "enviada" else st.error)(
+                    "Respondido!" if r["estado"] == "enviada" else r.get("erro"))
+                st.rerun()
+            if b2.button("Ignorar", key=f"ign_{chave}"):
+                respostas.ignorar(chave)
+                st.rerun()
+    enviadas = [d for d in respostas.carregar().values() if d["estado"] == "enviada"]
+    if enviadas:
+        with st.expander(f"Já respondidos ({len(enviadas)})"):
+            for d in sorted(enviadas, key=lambda d: -d.get("enviada_em", 0))[:30]:
+                st.markdown(f"**@{d['autor'].lstrip('@')}**: {d['texto']}  \n💜 **Shion**: {d['resposta']}")
+
