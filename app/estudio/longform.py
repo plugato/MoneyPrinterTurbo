@@ -26,7 +26,7 @@ from loguru import logger
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from app.config import config
-from app.estudio import miniatura, producer
+from app.estudio import bordao, miniatura, producer
 from app.services import anime_images, episodes, fandom, llm, researcher, scene_matcher, slideshow, video, voice
 from app.utils import utils
 
@@ -549,6 +549,8 @@ def produce(item: dict) -> dict:
 
     notes = research_notes(anime, item["tema"], wiki)
     script = write_script(item, notes, have_eps)
+    if (script.get("gancho") or {}).get("narracao"):
+        script["gancho"]["narracao"] = bordao.aplicar(script["gancho"]["narracao"])
     with open(os.path.join(task_dir, "script.json"), "w", encoding="utf-8") as fh:
         json.dump(script, fh, ensure_ascii=False, indent=1)
     secs = sections_of(script)

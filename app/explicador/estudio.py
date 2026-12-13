@@ -87,6 +87,11 @@ def escrever_roteiro(tema: str, notas: str = "", llm: str = "local", pasta: str 
     destino = pasta or os.path.join(BASE, "_rascunhos", str(int(time.time())))
     os.makedirs(destino, exist_ok=True)
     rot = roteirista.escrever(destino, tema, notas)
+    from app.estudio import bordao
+    for c in rot.get("cenas") or []:  # bordão da Shion na fala do gancho (editável na tabela)
+        if c.get("batida") == "gancho" and c.get("narracao"):
+            c["narracao"] = bordao.aplicar(c["narracao"])
+            break
     rot["notas"] = notas
     return rot
 

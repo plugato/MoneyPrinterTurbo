@@ -8,7 +8,7 @@ O nome, a flor e a paleta vêm da mesma ideia: tudo nela é roxo.
   anime legendado com os amigos brasileiros. Por isso fala com **sotaque japonês leve**,
   que é a voz do canal (Gemini `Leda-Youthful`, estilo do `config.toml`).
 - Fã curiosa, que conta para você o que descobriu, como uma amiga, nunca como professora.
-- Bordão sugerido para os ganchos: *"Ne, você sabia...?"* (*ne* é o "né?" japonês). Usar só de vez em quando.
+- Bordão: *"Ne, você sabia?"* (*ne* é o "ei / né?" japonês). Entra sozinho no começo de toda narração (shorts, longos e explicativos; `app/estudio/bordao.py`, desliga com `estudio_bordao = false`).
 
 ## Personalidade
 - **Animada e confiante:** fala do assunto como quem achou uma fofoca boa e mal pode esperar para contar.
