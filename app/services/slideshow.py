@@ -119,9 +119,12 @@ IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
 
 
 def supports(paths: list[str]) -> bool:
-    """Imagens, com ou sem trechos de episódio no meio (precisa ter ao menos uma imagem)."""
+    """Cenas do editor: imagens e/ou trechos reais de anime (cortados em <task>/trechos/).
+
+    Precisa ter ao menos uma imagem ou um trecho; vídeo de outra origem segue o
+    caminho normal de materiais."""
     return (bool(paths) and all(p.lower().endswith(IMAGE_EXTS + VIDEO_EXTS) and os.path.isfile(p) for p in paths)
-            and any(p.lower().endswith(IMAGE_EXTS) for p in paths))
+            and any(p.lower().endswith(IMAGE_EXTS) or f"{os.sep}trechos{os.sep}" in p for p in paths))
 
 
 # Shorts (vídeo vertical): ritmo de rede social. Cortes quase secos e um "soco"
