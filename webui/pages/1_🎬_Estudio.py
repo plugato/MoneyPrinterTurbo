@@ -547,17 +547,16 @@ with tabs[7]:
         st.success(f"Conectado como **@{ig.get('username', '?')}** · token renova sozinho (vence em {dias} dias)")
     with st.expander("Conectar / reconectar o Instagram", expanded=not direct.instagram_ready()):
         st.markdown(
-            "1. A conta do Instagram precisa ser **Profissional** (Criador ou Empresa): no app, "
-            "*Configurações › Tipo de conta e ferramentas*.\n"
-            "2. Em [developers.facebook.com/apps](https://developers.facebook.com/apps) crie um app "
-            "(caso de uso: **Gerenciar mensagens e conteúdo no Instagram**).\n"
-            "3. Em *API do Instagram › Configuração da API com login do Instagram*, adicione a sua conta "
-            "(aceite o convite de testador no Instagram em *Configurações › Apps e sites*) e clique em "
-            "**Gerar token**, com as permissões `instagram_business_basic`, "
-            "`instagram_business_content_publish`, `instagram_business_manage_comments` (comentário da Shion) "
-            "e `instagram_business_manage_insights` (métricas).\n"
-            "4. Cole o token abaixo: ele **começa com `IGAA`** e é bem longo (não é a Chave Secreta do app, "
-            "que tem 32 caracteres). Não precisa enviar o app para revisão: ele só publica na sua conta."
+            "1. A conta do Instagram precisa ser **Profissional** (Criador ou Empresa) e estar **ligada a uma "
+            "Página do Facebook**.\n"
+            "2. Abra o [Explorador da Graph API](https://developers.facebook.com/tools/explorer/), escolha o app "
+            "**MMP2**, marque `pages_show_list`, `pages_read_engagement`, `business_management`, `instagram_basic`, "
+            "`instagram_content_publish`, `instagram_manage_comments` e `instagram_manage_insights` e clique em "
+            "**Generate Access Token** (autorize a Página e o Instagram).\n"
+            "3. Leve o token ao [Depurador de token](https://developers.facebook.com/tools/debug/accesstoken/) e "
+            "clique em **Estender token de acesso**.\n"
+            "4. Cole aqui o token estendido (começa com `EAA`). O Estúdio guarda o token da Página, que não vence. "
+            "(Apps antigos com login do Instagram: o token começa com `IGAA` e também funciona.)"
         )
         token = st.text_input("Token de acesso do Instagram", type="password")
         if token and st.button("Conectar Instagram", type="primary"):

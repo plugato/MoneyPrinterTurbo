@@ -303,8 +303,7 @@ def instagram_connect(token: str) -> dict:
     if re.fullmatch(r"\d{10,20}", token):
         raise DirectError("isso é um ID (só números), não o token. O token começa com IGAA e é bem mais longo.")
     if token.startswith("EAA"):
-        raise DirectError("esse é um token do Facebook (começa com EAA). Precisa do token do Instagram, que "
-                          "começa com IGAA: gere na Configuração da API com login do Instagram.")
+        return _instagram_connect_facebook(token)
     if len(token) < 100:
         raise DirectError(f"o token está curto demais ({len(token)} caracteres): copie ele inteiro (começa com IGAA).")
     host = load_accounts()["instagram"].get("graph_host") or IG_DEFAULT_HOST
@@ -315,14 +314,47 @@ def instagram_connect(token: str) -> dict:
     if not user_id:
         raise DirectError(f"resposta inesperada do Instagram: {me}")
     _update_account("instagram", access_token=token, expires_at=time.time() + 60 * 86400,
-                    obtido_em=time.time(), user_id=user_id, username=me.get("username", ""))
+                    obtido_em=time.time(), user_id=user_id, username=me.get("username", ""),
+                    graph_host=IG_DEFAULT_HOST, tipo="instagram")
     return me
+
+
+def _instagram_connect_facebook(token: str) -> dict:
+    """Apps novos da Meta (login unificado): token do Facebook (EAA...).
+    Acha a Página ligada à conta profissional do Instagram e guarda o token da
+    Página, que não vence se o token do usuário for de longa duração."""
+    base = f"https://graph.facebook.com/{IG_DEFAULT_VERSION}"
+    contas = _check(requests.get(f"{base}/me/accounts", timeout=60, params={
+        "fields": "name,access_token,instagram_business_account{id,username}", "access_token": token}),
+        "Facebook")
+    paginas = [p for p in contas.get("data") or [] if p.get("instagram_business_account")]
+    if not paginas:
+        raise DirectError("o token não enxerga nenhuma Página do Facebook ligada a uma conta profissional do "
+                          "Instagram. Ligue o Instagram a uma Página (Instagram › Configurações › Central de "
+                          "contas, ou na Página › Configurações › Contas vinculadas) e gere o token marcando "
+                          "pages_show_list, pages_read_engagement, instagram_basic, instagram_content_publish, "
+                          "instagram_manage_comments e instagram_manage_insights.")
+    pag = paginas[0]
+    ig = pag["instagram_business_account"]
+    page_token = pag.get("access_token") or token
+    info = _check(requests.get(f"{base}/debug_token", timeout=60, params={
+        "input_token": page_token, "access_token": page_token}), "Facebook").get("data") or {}
+    vence = float(info.get("expires_at") or 0)
+    if 0 < vence < time.time() + 7 * 86400:
+        raise DirectError("o token é de curta duração (vence em horas). No Depurador de token de acesso "
+                          "(developers.facebook.com/tools/debug/accesstoken) clique em \"Estender token de "
+                          "acesso\" e cole o token novo.")
+    _update_account("instagram", access_token=page_token, obtido_em=time.time(),
+                    expires_at=vence or time.time() + 3650 * 86400, user_id=ig["id"],
+                    username=ig.get("username", ""), graph_host="graph.facebook.com", tipo="facebook",
+                    pagina=pag.get("name", ""))
+    return {"username": ig.get("username", ""), "user_id": ig["id"], "pagina": pag.get("name", "")}
 
 
 def instagram_refresh_token(force: bool = False) -> bool:
     """Renova o token de 60 dias quando faltam menos de 15 (token precisa ter 24 h)."""
     ig = load_accounts()["instagram"]
-    if not ig.get("access_token"):
+    if not ig.get("access_token") or ig.get("tipo") == "facebook":  # token da Página não precisa renovar
         return False
     left = float(ig.get("expires_at") or 0) - time.time()
     age = time.time() - float(ig.get("obtido_em") or 0)
@@ -395,7 +427,9 @@ def instagram_insights(media_id: str) -> dict:
 
 
 def instagram_account() -> dict:
-    return _ig("GET", "/me", params={"fields": "username,followers_count,media_count"})
+    ig = load_accounts()["instagram"]
+    alvo = f"/{ig['user_id']}" if ig.get("tipo") == "facebook" else "/me"  # no Facebook, /me é a Página
+    return _ig("GET", alvo, params={"fields": "username,followers_count,media_count"})
 
 
 # ------------------------------------------------- fluxo do Estúdio (item)
