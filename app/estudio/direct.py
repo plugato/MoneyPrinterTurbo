@@ -19,13 +19,14 @@ from urllib.parse import parse_qs, urlencode, urlparse
 import requests
 from loguru import logger
 
-from app.estudio import db
+from app.estudio import comentario, db
 
 GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
 YT_API = "https://www.googleapis.com/youtube/v3"
 YT_UPLOAD = "https://www.googleapis.com/upload/youtube/v3/videos"
-YT_SCOPE = "https://www.googleapis.com/auth/youtube"
+# force-ssl é exigido para comentar (commentThreads.insert)
+YT_SCOPE = "https://www.googleapis.com/auth/youtube https://www.googleapis.com/auth/youtube.force-ssl"
 YT_REDIRECT = "http://localhost:8501"
 OAUTH_STATE = "estudio-youtube"
 IG_DEFAULT_HOST = "graph.instagram.com"
@@ -467,6 +468,7 @@ def publish_due(item: dict, force: bool = False) -> dict:
                 ig["erro"] = str(exc)[:400]
                 if ig["tentativas"] >= IG_MAX_TRIES:
                     ig["estado"] = "erro"
+    comentario.comentar(item, state)
     pending = [p for p, s in state.items() if s.get("estado") in ("agendado", "pendente")]
     if pending:
         return _save_state(item, state)

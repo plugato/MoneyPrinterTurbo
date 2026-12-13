@@ -13,7 +13,7 @@ import pandas as pd
 import streamlit as st
 
 from app.config import config
-from app.estudio import autopilot, db, direct, publisher, settings
+from app.estudio import autopilot, comentario, db, direct, publisher, settings
 from app.explicador import estudio as explicativo
 from app.explicador import ui as explicativo_ui
 from app.services import comfyui_local, episodes
@@ -247,6 +247,11 @@ with tabs[3]:
                                          height=260 if longo else 90) or ""
                 tags = st.text_input("Hashtags (separadas por espaço)", " ".join(item["tags"]),
                                      key=f"tags_{item['id']}") or ""
+                coment = st.text_area(
+                    "💬 Comentário da Shion (postado sozinho quando o vídeo sair)",
+                    comentario.texto(item), key=f"com_{item['id']}", height=90,
+                    help="Vai no YouTube e no Instagram assim que publicar. Deixe vazio para não comentar. "
+                         "As APIs não fixam comentário: fixe com 1 toque no app, se quiser.") or ""
                 with st.expander("Roteiro narrado"):
                     st.write(item["roteiro"])
                 b1, b2, b3 = st.columns(3)
@@ -256,6 +261,7 @@ with tabs[3]:
                                  publisher.next_free_long_slot() if longo else publisher.next_free_slot())):
                     db.update(item["id"], status=db.STATUS_APROVADO, titulo=titulo.strip(),
                               descricao=descricao.strip(),
+                              extra={**(item.get("extra") or {}), "comentario": coment.strip()},
                               tags=[t.lstrip("#") for t in tags.split() if t.strip("#")])
                     st.toast("Aprovado! O produtor agenda em instantes.")
                     st.rerun()
