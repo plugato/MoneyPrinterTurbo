@@ -386,13 +386,25 @@ def instagram_publish(item: dict, caption: str) -> tuple[str, str]:
     cid = container["id"]
     uri = container.get("uri") or f"https://rupload.facebook.com/ig-api-upload/{_ig_base().rsplit('/', 1)[1]}/{cid}"
     size = os.path.getsize(path)
-    with open(path, "rb") as fh:
-        resp = requests.post(uri, data=fh, timeout=1800, headers={
-            "Authorization": f"OAuth {_ig_token()}",
-            "offset": "0",
-            "file_size": str(size),
-        })
-    _check(resp, "Instagram upload")
+    # O contêiner recém-criado costuma recusar o 1º envio (ProcessingFailedError) e
+    # aceitar o mesmo envio logo depois. Às vezes o envio "falha" mas o vídeo chegou:
+    # por isso, depois de cada erro, confere o estado do contêiner.
+    def _pronto() -> bool:
+        return _ig("GET", f"/{cid}", params={"fields": "status_code"}).get("status_code") == "FINISHED"
+
+    for tentativa in range(5):
+        time.sleep(5 + 10 * tentativa)
+        with open(path, "rb") as fh:
+            resp = requests.post(uri, data=fh, timeout=1800, headers={
+                "Authorization": f"OAuth {_ig_token()}",
+                "offset": "0",
+                "file_size": str(size),
+            })
+        if resp.ok or _pronto():
+            break
+        logger.warning(f"estudio: envio ao Instagram recusado (tentativa {tentativa + 1}): {resp.text[:200]}")
+    else:
+        _check(resp, "Instagram upload")
     deadline = time.time() + 900
     while True:
         st = _ig("GET", f"/{cid}", params={"fields": "status_code,status"})
