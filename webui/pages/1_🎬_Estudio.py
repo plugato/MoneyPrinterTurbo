@@ -412,11 +412,25 @@ with tabs[5]:
                 "Views total": publisher.total_views(i),
                 "YouTube views": (m.get("youtube") or {}).get("views", 0),
                 "Instagram views": (m.get("instagram") or {}).get("views", 0),
+                "% assistido (YT)": (m.get("youtube") or {}).get("retencao"),
+                "Seg. médios (YT)": (m.get("youtube") or {}).get("seg_medios"),
+                "Inscritos ganhos": (m.get("youtube") or {}).get("inscritos"),
                 "Curtidas": sum((v.get("likes") or 0) for v in m.values()),
                 "Comentários": sum((v.get("comments") or 0) for v in m.values()),
             })
         df = pd.DataFrame(linhas).sort_values("Views total", ascending=False)
-        st.dataframe(df, hide_index=True, width="stretch")
+        st.dataframe(df, hide_index=True, width="stretch", column_config={
+            "% assistido (YT)": st.column_config.ProgressColumn(
+                "% assistido (YT)", help="Quanto do vídeo as pessoas assistem em média (YouTube Analytics). "
+                "Acima de 80% o YouTube mostra o Short para mais gente.", format="%.0f%%", min_value=0, max_value=100),
+            "Seg. médios (YT)": st.column_config.NumberColumn("Seg. médios (YT)", format="%d s"),
+        })
+        st.caption("Retenção (% assistido, segundos médios, inscritos) vem do YouTube Analytics e chega "
+                   "2 a 3 dias depois da publicação; vazio = ainda não chegou.")
+        ret = df.dropna(subset=["% assistido (YT)"])
+        if len(ret) >= 2:
+            st.markdown("**% assistido por vídeo (YouTube)**")
+            st.bar_chart(ret.set_index("Vídeo")["% assistido (YT)"].sort_values(ascending=False))
         c1, c2 = st.columns(2)
         c1.markdown("**Média de views por formato**")
         c1.bar_chart(df.groupby("Formato")["Views total"].mean().sort_values(ascending=False))
