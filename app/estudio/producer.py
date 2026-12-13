@@ -17,7 +17,7 @@ from loguru import logger
 from moviepy import AudioFileClip
 
 from app.config import config
-from app.estudio import bordao
+from app.estudio import bordao, fecho
 from app.models.schema import MaterialInfo, VideoAspect, VideoParams
 from app.services import anime_images, hook_card, llm, reviewer, scene_matcher, script_editor, slideshow, video
 from app.services import state as sm
@@ -262,7 +262,7 @@ def produce(item: dict) -> dict:
     if not rascunho:
         raise RuntimeError("o roteirista não conseguiu escrever o roteiro")
     roteiro, revisao_roteiro = script_editor.review_script(rascunho, item["tema"], item.get("anime", ""))
-    roteiro = bordao.aplicar(roteiro)
+    roteiro = fecho.aplicar(bordao.aplicar(roteiro), str(item["id"]))
     params.video_script = roteiro
     result = tm.start(task_id, params)
     used_backup = False

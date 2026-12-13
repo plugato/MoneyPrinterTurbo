@@ -410,30 +410,46 @@ def total_views(item: dict) -> int:
 
 
 def performance_summary(limit: int = 30) -> str:
-    """Texto curto com o que funcionou melhor, para orientar a próxima pauta."""
+    """O que funcionou e o que não funcionou, para a próxima pauta aprender.
+    Inclui ganchos dos campeões e dos fracassos e regras por formato tiradas dos números."""
     items = [i for i in db.list_by_status(db.STATUS_PUBLICADO) if (i.get("extra") or {}).get("metricas")]
     if len(items) < 3:
         return ""
     items.sort(key=total_views, reverse=True)
+    items = items[:limit]
     top = items[:5]
-    low = items[-3:]
+    low = [i for i in items[-4:] if i not in top]
     by_fmt: dict[str, list[int]] = {}
     by_anime: dict[str, list[int]] = {}
-    for i in items[:limit]:
-        by_fmt.setdefault(i["formato"] or "?", []).append(total_views(i))
+    for i in items:
+        by_fmt.setdefault((i["formato"] or "?").lower(), []).append(total_views(i))
         by_anime.setdefault(i["anime"] or "?", []).append(total_views(i))
+    media = sum(total_views(i) for i in items) / len(items)
 
     def avg(d):
         return ", ".join(
-            f"{k}: {sum(v) // len(v)} views/vídeo"
+            f"{k}: {sum(v) // len(v)} views/vídeo ({len(v)} vídeos)"
             for k, v in sorted(d.items(), key=lambda kv: -sum(kv[1]) / len(kv[1]))
         )
 
+    def linha(i):
+        return f"\"{i['tema']}\" (gancho: \"{i.get('gancho') or ''}\") = {total_views(i)} views"
+
+    regras = []
+    for fmt, v in by_fmt.items():
+        m = sum(v) / len(v)
+        if len(v) >= 2 and m < 0.5 * media:
+            regras.append(f"- \"{fmt}\" está indo mal (média {int(m)} contra {int(media)} do canal): "
+                          "no máximo 1 ideia nesse formato a cada 5.")
+        elif m > 1.3 * media:
+            regras.append(f"- \"{fmt}\" está indo bem (média {int(m)} contra {int(media)}): priorize.")
     return (
-        "Desempenho dos vídeos já publicados no canal:\n"
-        + "Mais vistos: " + "; ".join(f"\"{i['tema']}\" ({total_views(i)} views)" for i in top) + "\n"
-        + "Menos vistos: " + "; ".join(f"\"{i['tema']}\" ({total_views(i)} views)" for i in low) + "\n"
+        "Desempenho dos vídeos já publicados no canal (aprenda com isso):\n"
+        + "CAMPEÕES:\n" + "\n".join(linha(i) for i in top) + "\n"
+        + "FRACASSOS:\n" + "\n".join(linha(i) for i in low) + "\n"
         + "Média por formato: " + avg(by_fmt) + "\n"
         + "Média por anime: " + avg(by_anime) + "\n"
-        + "Use isso: puxe mais para o que performa melhor, mas mantenha variedade."
+        + ("Regras tiradas dos números:\n" + "\n".join(regras) + "\n" if regras else "")
+        + "Copie o que os campeões têm em comum (tipo de tema, jeito do gancho, anime) e evite o padrão "
+          "dos fracassos. Mantenha alguma variedade para continuar testando."
     )

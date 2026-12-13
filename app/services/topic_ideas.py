@@ -113,13 +113,16 @@ Crie {count} ideias de vídeo curto (30-45 s) que tenham alta chance de viraliza
 Regras:
 - Cada ideia é sobre UM anime da lista (pode repetir os mais fortes).
 - Tema específico, nunca genérico: um detalhe escondido, teoria, comparação,
-  momento marcante, curiosidade de produção, ranking curto, "você percebeu...?".
+  momento marcante, curiosidade de produção, ligação com algo real (lenda, pessoa,
+  lugar ou fato que inspirou), ranking curto, "você percebeu...?".
+- Gancho: afirmação concreta e surpreendente que já entrega o assunto (nome do
+  personagem + o detalhe), nunca uma pergunta vaga.
 - Só fatos reais e verificáveis; nada inventado.
 - Varie os formatos entre as ideias.
 - Escreva em {language or "português do Brasil"}.
 
 Responda APENAS com JSON válido, sem texto antes ou depois, neste formato:
-[{{"anime": "título romaji exatamente como na lista", "tema": "tema do vídeo em uma frase", "gancho": "primeira frase do vídeo, até 12 palavras", "formato": "teoria|curiosidade|ranking|comparação|detalhe escondido|momento marcante", "por_que": "por que tende a viralizar, em poucas palavras"}}]"""
+[{{"anime": "título romaji exatamente como na lista", "tema": "tema do vídeo em uma frase", "gancho": "primeira frase do vídeo, até 12 palavras", "formato": "teoria|curiosidade|ranking|comparação|detalhe escondido|momento marcante|inspiração real", "por_que": "por que tende a viralizar, em poucas palavras"}}]"""
 
 
 def _parse(text: str) -> list[dict]:

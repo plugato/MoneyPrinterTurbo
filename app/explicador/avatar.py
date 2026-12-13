@@ -44,7 +44,10 @@ JEITO = {
     "feliz":      {"incl": -1.5, "energia": 1.4, "pulo": 1.3},
     "misterio":   {"incl": 2.5, "energia": 0.8, "pulo": 0.9},
     "neutra":     {"incl": 0.0, "energia": 1.0, "pulo": 0.8},
+    # pedido de inscrição: sprite "feliz" (sorriso + sinal de paz) balançando de lado a lado
+    "acenando":   {"incl": -1.0, "energia": 1.2, "pulo": 1.5, "aceno": 7.0},
 }
+SPRITE = {"acenando": "feliz"}  # expressões que reaproveitam o desenho de outra
 
 
 def disponivel() -> bool:
@@ -159,7 +162,7 @@ def faixa(saida: str, voz: str, cenas: list[tuple[float, str]], total: float,
         for ti, ex in trocas:
             if t >= ti:
                 expr, t_troca = ex, ti
-        im = spr(expr, int(boca[i]), int(pisca[i]))
+        im = spr(SPRITE.get(expr, expr), int(boca[i]), int(pisca[i]))
 
         # entrada: sobe de baixo nos primeiros 0,55 s (ease-out)
         k = min(1.0, max(0.0, (t - 0.15) / 0.55))
@@ -180,6 +183,8 @@ def faixa(saida: str, voz: str, cenas: list[tuple[float, str]], total: float,
         q = min(1.0, dt / 0.35) if t_troca > 0 else 1.0
         q = q * q * (3 - 2 * q)
         ang = ant + (alvo - ant) * q + 0.8 * math.sin(2 * math.pi * t / 4.1) + 1.2 * jeito["energia"] * float(suave[i]) * math.sin(2 * math.pi * t * 0.9)
+        if jeito.get("aceno"):  # tchauzinho: balança de lado a lado, mais forte no começo
+            ang += jeito["aceno"] * math.sin(2 * math.pi * 2.2 * dt) * max(0.4, 1 - dt / 2.5)
         if escala != 1.0:
             im = im.resize((round(im.width * escala), round(im.height * escala)), Image.Resampling.BILINEAR)
         if abs(ang) > 0.05:
@@ -212,17 +217,25 @@ def _srt(caminho: str) -> list[tuple[float, str]]:
 
 
 def expressoes_do_texto(blocos: list[tuple[float, str]]) -> list[tuple[float, str]]:
-    """Expressão por frase: abre animada, fecha em mistério; '?' fica curiosa, '!' animada,
-    o meio alterna explicando / feliz / sapeca / neutra. Troca no máximo a cada ~2,5 s."""
+    """Expressão por frase: abre animada, a pergunta final em mistério, acena no pedido
+    de inscrição e fica sapeca na ponte que emenda no começo; '?' fica curiosa, '!'
+    animada, o meio alterna explicando / feliz / sapeca / neutra. Troca no máximo a
+    cada ~2,5 s (o aceno entra sempre)."""
     if not blocos:
         return [(0.0, "neutra")]
+    cta = next((k for k, (_, txt) in enumerate(blocos) if "se inscreve" in txt.lower()), None)
+    fim = cta if cta is not None else len(blocos)
     meio = ["explicando", "feliz", "explicando", "sapeca", "neutra"]
     out: list[tuple[float, str]] = [(0.0, "animada")]
     j = 0
     for k, (t, txt) in enumerate(blocos[1:], 1):
-        if t - out[-1][0] < 2.5:
+        if cta is not None and k >= cta:
+            ex = "acenando" if k == cta else "sapeca"
+            if k > cta and t - out[-1][0] < 2.2:
+                continue
+        elif t - out[-1][0] < 2.5:
             continue
-        if k >= len(blocos) - 2:
+        elif k >= fim - 1:
             ex = "misterio"
         elif "?" in txt:
             ex = "curiosa"
