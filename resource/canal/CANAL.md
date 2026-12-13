@@ -1,6 +1,7 @@
 # Identidade do canal
 
 **Nome:** Ne, Shion! · **@:** `@ne_shion` (antes: @anime_shorts-r4n, depois @neshion-j5n). Escolha do dono do canal.
+Instagram: `@ne.shion` (nome "Ne, Shion!", selo "Perfil gerado por IA"; antes @ancalagonmotion; `ne_shion` estava indisponível). Página do Facebook: "Ne, Shion" (facebook.com/neshion.anime), ponte para a API.
 "Ne" (ね) é o "ei / né?" japonês: "Ei, Shion!". O bordão dela é "Ne, você sabia...?".
 
 | Arquivo | Para quê | Onde subir |
