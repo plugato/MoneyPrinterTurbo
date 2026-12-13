@@ -4,7 +4,7 @@ Se a biblioteca (aba 📼 Episódios, storage/episodios/<anime>/) tem episódios
 anime do vídeo, o editor escolhe as frases da narração que dá para MOSTRAR com
 uma cena de episódio; a legenda do episódio acha o segundo exato e o trecho é
 cortado em pé (1080x1920, sem áudio) no lugar da imagem parada.
-No máximo metade das cenas vira trecho, para o vídeo não virar só reprise.
+Todas as cenas podem virar trecho; imagem parada só onde nenhum clipe serve.
 
 Clipes avulsos (já cortados, ex.: baixados do animeclips.online) ficam em
 storage/clipes/<anime>/. O editor escolhe pelo nome do arquivo (ou por um .txt
@@ -21,7 +21,7 @@ import re
 
 from loguru import logger
 
-MAX_FRACAO = 0.5
+MAX_FRACAO = 1.0  # o usuário quer o vídeo feito de cenas reais; imagem só onde nenhum clipe serve
 SIZE = (1080, 1920)
 
 
@@ -72,8 +72,11 @@ def clipes(anime: str) -> list[dict]:
         for f in sorted(files):
             if f.lower().endswith(episodes.VIDEO_EXTS):
                 p = os.path.join(dirpath, f)
-                out.append({"caminho": p, "descricao": _descricao(p)})
-    return out
+                out.append({"caminho": p, "descricao": _descricao(p),
+                            "descrito": os.path.isfile(os.path.splitext(p)[0] + ".txt")})
+    # clipe só com nome genérico ("Dandadan - S1E01 (37)") não ajuda o editor
+    descritos = [c for c in out if c["descrito"]]
+    return descritos or out
 
 
 def _usar_clipes(plan: dict, task_dir: str, lista: list[dict], limite: int) -> int:
@@ -81,7 +84,7 @@ def _usar_clipes(plan: dict, task_dir: str, lista: list[dict], limite: int) -> i
 
     cenas = plan["cenas"]
     blocos = "\n".join(f"{k}: {c.get('fala', '')}" for k, c in enumerate(cenas))
-    catalogo = "\n".join(f"{i}: {c['descricao']}" for i, c in enumerate(lista[:400]))
+    catalogo = "\n".join(f"{i}: {c['descricao']}" for i, c in enumerate(lista[:900]))
     prompt = f"""Você edita um YouTube Short sobre {plan.get('anime')}.
 Narração, por cena (número: fala):
 {blocos}
@@ -89,8 +92,9 @@ Narração, por cena (número: fala):
 Clipes de anime disponíveis (número: o que mostra):
 {catalogo}
 
-Para cada cena cuja fala combina MUITO bem com um clipe (mesmo personagem e mesma ação/momento),
-escolha o clipe. No máximo {limite} cenas, sem repetir clipe. Na dúvida, não escolha.
+Escolha um clipe para CADA cena, sem repetir clipe: de preferência o personagem e o momento
+de que a frase fala; se nenhum mostrar isso, um clipe do mesmo personagem ou com o mesmo clima.
+Só deixe uma cena sem clipe se nada no catálogo tiver relação com ela.
 Responda APENAS com JSON: {{"número da cena": número do clipe}}  (ou {{}})"""
     try:
         resp = llm._generate_response(prompt=prompt) or ""
