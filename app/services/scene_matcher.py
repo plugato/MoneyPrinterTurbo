@@ -252,7 +252,7 @@ def replan(plan: dict, notes: str, app_config=None) -> dict:
     if not order:
         return plan
     # trechos de episódio continuam: o revisor corrige as imagens, não as cenas reais
-    keep = [{k: c[k] for k in ("trecho", "trecho_ep") if k in c} for c in plan["cenas"]]
+    keep = [{k: c[k] for k in ("trecho", "trecho_ep", "trecho_clipe") if k in c} for c in plan["cenas"]]
     new = {**plan, "cenas": [{**s, "imagem": i, **t} for s, i, t in zip(slots, order, keep)]}
     log_plan(new, "editor (correção)")
     return new
