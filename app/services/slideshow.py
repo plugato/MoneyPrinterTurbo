@@ -119,8 +119,9 @@ IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
 
 
 def supports(paths: list[str]) -> bool:
-    """Só imagens; vídeos continuam no fluxo antigo."""
-    return bool(paths) and all(p.lower().endswith(IMAGE_EXTS) and os.path.isfile(p) for p in paths)
+    """Imagens, com ou sem trechos de episódio no meio (precisa ter ao menos uma imagem)."""
+    return (bool(paths) and all(p.lower().endswith(IMAGE_EXTS + VIDEO_EXTS) and os.path.isfile(p) for p in paths)
+            and any(p.lower().endswith(IMAGE_EXTS) for p in paths))
 
 
 # Shorts (vídeo vertical): ritmo de rede social. Cortes quase secos e um "soco"

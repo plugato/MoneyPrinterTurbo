@@ -180,7 +180,8 @@ def load_plan(task_dir: str) -> dict | None:
 def plan_to_materials(plan: dict) -> list[tuple[str, float]]:
     out = []
     for cena in plan["cenas"]:
-        path = plan["catalogo"][cena["imagem"]]["caminho"]
+        path = cena.get("trecho") if cena.get("trecho") and os.path.isfile(cena["trecho"]) \
+            else plan["catalogo"][cena["imagem"]]["caminho"]
         out.append((path, round(max(1.0, cena["fim"] - cena["inicio"]), 2)))
     return out
 
@@ -233,6 +234,12 @@ def plan_scenes(
         "cenas": [{**s, "imagem": i} for s, i in zip(slots, order)],
         "pesquisa": pesquisa,
     }
+    try:  # cenas reais dos episódios, se a biblioteca tiver o anime
+        from app.services import trechos_short
+
+        trechos_short.aplicar(plan, task_dir)
+    except Exception as exc:
+        logger.warning(f"editor: trechos de episódio ignorados: {exc}")
     save_plan(task_dir, plan)
     log_plan(plan)
     return plan_to_materials(plan)
@@ -244,6 +251,8 @@ def replan(plan: dict, notes: str, app_config=None) -> dict:
     order = _ask_editor(plan["catalogo"], slots, plan["roteiro"], notes=notes, app_config=app_config)
     if not order:
         return plan
-    new = {**plan, "cenas": [{**s, "imagem": i} for s, i in zip(slots, order)]}
+    # trechos de episódio continuam: o revisor corrige as imagens, não as cenas reais
+    keep = [{k: c[k] for k in ("trecho", "trecho_ep") if k in c} for c in plan["cenas"]]
+    new = {**plan, "cenas": [{**s, "imagem": i, **t} for s, i, t in zip(slots, order, keep)]}
     log_plan(new, "editor (correção)")
     return new
