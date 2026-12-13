@@ -1,5 +1,9 @@
 # Identidade do canal
 
+**Nome:** Shion Curiosidades · **@:** `@shioncuriosidades` (antes: anime_shorts).
+Escolhido por ser entendido na hora, ter a palavra que as pessoas buscam e servir para anime
+e para os explicativos de outros assuntos. "Ne" (ね, o "né?/ei" japonês) fica só no bordão.
+
 | Arquivo | Para quê | Onde subir |
 |---|---|---|
 | `banner_youtube.png` (2560×1440) | Banner do YouTube. Texto e Shion ficam na área segura de 1546×423 | YouTube Studio → Personalização → Branding → Imagem do banner |

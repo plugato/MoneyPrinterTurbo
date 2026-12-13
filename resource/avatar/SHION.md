@@ -1,4 +1,4 @@
-# Shion (紫苑) · narradora do canal
+# Shion (紫苑) · narradora do canal **Shion Curiosidades**
 
 **Nome:** Shion, que em japonês é o nome do áster roxo (紫苑), a flor que ela usa no cabelo.
 O nome, a flor e a paleta vêm da mesma ideia: tudo nela é roxo.
