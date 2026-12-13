@@ -52,3 +52,7 @@ resource/avatar/explorar/
 resource/avatar/folha-v1/
 resource/avatar/livre/
 resource/avatar/sprites/_fontes/
+# fundos/recortes de teste das artes do canal (só o escolhido vai pro git)
+resource/canal/_fundos/*
+!resource/canal/_fundos/rua_33.*
+!resource/canal/_fundos/recorte_animada.png
