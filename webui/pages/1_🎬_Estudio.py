@@ -553,9 +553,11 @@ with tabs[7]:
             "(caso de uso: **Gerenciar mensagens e conteúdo no Instagram**).\n"
             "3. Em *API do Instagram › Configuração da API com login do Instagram*, adicione a sua conta "
             "(aceite o convite de testador no Instagram em *Configurações › Apps e sites*) e clique em "
-            "**Gerar token**, com as permissões `instagram_business_basic` e "
-            "`instagram_business_content_publish` (e `instagram_business_manage_insights` para métricas).\n"
-            "4. Cole o token abaixo. Não precisa enviar o app para revisão: ele só publica na sua conta."
+            "**Gerar token**, com as permissões `instagram_business_basic`, "
+            "`instagram_business_content_publish`, `instagram_business_manage_comments` (comentário da Shion) "
+            "e `instagram_business_manage_insights` (métricas).\n"
+            "4. Cole o token abaixo: ele **começa com `IGAA`** e é bem longo (não é a Chave Secreta do app, "
+            "que tem 32 caracteres). Não precisa enviar o app para revisão: ele só publica na sua conta."
         )
         token = st.text_input("Token de acesso do Instagram", type="password")
         if token and st.button("Conectar Instagram", type="primary"):

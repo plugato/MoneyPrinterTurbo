@@ -12,6 +12,7 @@ para valer no worker e na WebUI sem reiniciar).
 
 import json
 import os
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlencode, urlparse
@@ -293,14 +294,28 @@ def _ig(method: str, path: str, **kwargs) -> dict:
 
 
 def instagram_connect(token: str) -> dict:
-    """Guarda o token (gerado no painel do app da Meta) e confere a conta."""
-    _update_account("instagram", access_token=token.strip(),
-                    expires_at=time.time() + 60 * 86400, obtido_em=time.time())
-    me = _ig("GET", "/me", params={"fields": "user_id,username,account_type,followers_count,media_count"})
+    """Confere o token (gerado no painel do app da Meta) e só então guarda."""
+    token = re.sub(r"\s+", "", token or "")
+    if re.fullmatch(r"[0-9a-f]{32}", token):
+        raise DirectError("isso é a Chave Secreta do app (32 letras/números), não o token. O token começa "
+                          "com IGAA e é bem mais longo: gere em Casos de uso › API do Instagram › "
+                          "Configuração da API com login do Instagram › Gerar tokens de acesso.")
+    if re.fullmatch(r"\d{10,20}", token):
+        raise DirectError("isso é um ID (só números), não o token. O token começa com IGAA e é bem mais longo.")
+    if token.startswith("EAA"):
+        raise DirectError("esse é um token do Facebook (começa com EAA). Precisa do token do Instagram, que "
+                          "começa com IGAA: gere na Configuração da API com login do Instagram.")
+    if len(token) < 100:
+        raise DirectError(f"o token está curto demais ({len(token)} caracteres): copie ele inteiro (começa com IGAA).")
+    host = load_accounts()["instagram"].get("graph_host") or IG_DEFAULT_HOST
+    resp = requests.get(f"https://{host}/{IG_DEFAULT_VERSION}/me", timeout=60, params={
+        "fields": "user_id,username,account_type,followers_count,media_count", "access_token": token})
+    me = _check(resp, "Instagram")
     user_id = str(me.get("user_id") or me.get("id") or "")
     if not user_id:
         raise DirectError(f"resposta inesperada do Instagram: {me}")
-    _update_account("instagram", user_id=user_id, username=me.get("username", ""))
+    _update_account("instagram", access_token=token, expires_at=time.time() + 60 * 86400,
+                    obtido_em=time.time(), user_id=user_id, username=me.get("username", ""))
     return me
 
 
