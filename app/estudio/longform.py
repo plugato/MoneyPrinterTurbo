@@ -26,7 +26,7 @@ from loguru import logger
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from app.config import config
-from app.estudio import producer
+from app.estudio import miniatura, producer
 from app.services import anime_images, episodes, fandom, llm, researcher, scene_matcher, slideshow, video, voice
 from app.utils import utils
 
@@ -517,6 +517,20 @@ def thumbnail(scenes: list[tuple[str, float]], text: str, out: str) -> str:
     return out
 
 
+def capa(brutas: list[str], scenes: list[tuple[str, float]], text: str, out: str) -> str:
+    """Capa com a Shion (app/estudio/miniatura.py). Prefere o retrato de um
+    personagem (p_*.jpg) como fundo; se algo falhar, usa a capa simples antiga."""
+    imagens = [p for p in brutas if not p.lower().endswith(".mp4") and os.path.isfile(p)]
+    retratos = [p for p in imagens if os.path.basename(p).startswith("p_")]
+    fonte = (retratos or imagens or brutas or [scenes[0][0]])[0]
+    try:
+        if config.app.get("estudio_avatar", True):
+            return miniatura.gerar(fonte, text, out)
+    except Exception as exc:
+        logger.warning(f"longo: capa com a Shion falhou ({exc}); usando a simples")
+    return thumbnail(scenes, text, out)
+
+
 # ---------------------------------------------------------------- produção
 def produce(item: dict) -> dict:
     task_id = f"longo-{item['id']}-{uuid.uuid4().hex[:6]}"
@@ -555,6 +569,7 @@ def produce(item: dict) -> dict:
         json.dump({"cenas": scenes, "secoes": [s["titulo"] for s in secs], "tempos": times, "total": total},
                   fh, ensure_ascii=False, indent=1)
     quadros = os.path.join(task_dir, "quadros")
+    brutas = [p for p, _ in scenes]
     scenes = [(p if p.lower().endswith(".mp4") else landscape_frame(p, quadros), d) for p, d in scenes]
     combined = os.path.join(task_dir, "combined.mp4")
     slideshow.render(scenes, combined, size=SIZE, total=total)
@@ -562,8 +577,8 @@ def produce(item: dict) -> dict:
     os.remove(combined)
 
     chaps = chapters(secs, times)
-    thumb = thumbnail(scenes, script.get("miniatura_texto") or script.get("titulo", ""),
-                      os.path.join(task_dir, "miniatura.jpg"))
+    thumb = capa(brutas, scenes, script.get("miniatura_texto") or script.get("titulo", ""),
+                 os.path.join(task_dir, "miniatura.jpg"))
     tags = [re.sub(r"[^\w]", "", str(t), flags=re.UNICODE) for t in script.get("tags") or []]
     logger.success(f"longo: #{item['id']} {total / 60:.1f} min, {info['trechos']} trechos, {info['imagens']} imagens")
     return {
