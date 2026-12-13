@@ -1,6 +1,6 @@
 # Identidade do canal
 
-**Nome:** Ne, Shion! · **@:** `@neshion-j5n` (antes: anime_shorts). Escolha do dono do canal.
+**Nome:** Ne, Shion! · **@:** `@ne.shion` (antes: @anime_shorts-r4n, depois @neshion-j5n). Escolha do dono do canal.
 "Ne" (ね) é o "ei / né?" japonês: "Ei, Shion!". O bordão dela é "Ne, você sabia...?".
 
 | Arquivo | Para quê | Onde subir |
