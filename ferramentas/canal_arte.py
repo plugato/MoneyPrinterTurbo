@@ -126,6 +126,43 @@ def banner(fundo: str, pose: str, saida: Path) -> Path:
     return saida
 
 
+def perfil(fundo: str, pose: str, saida: Path, lado: int = 1024) -> Path:
+    """Foto do canal: rosto da Shion sobre a mesma rua do banner, em círculo."""
+    bg = _cobrir(Image.open(FUNDOS / f"{fundo}.png").convert("RGB"), lado * 2, lado * 2 * 1152 // 2016)
+    bg = bg.crop((bg.width // 2 - lado // 2 + lado // 3, 0, bg.width // 2 + lado // 2 + lado // 3, lado))
+    bg = bg.filter(ImageFilter.GaussianBlur(6)).convert("RGBA")
+    bg.alpha_composite(Image.new("RGBA", bg.size, (*NOITE, 70)))
+    brilho = Image.new("RGBA", bg.size)
+    ImageDraw.Draw(brilho).ellipse((lado * .12, lado * .08, lado * .88, lado * .9), fill=(*LAVANDA, 170))
+    bg.alpha_composite(brilho.filter(ImageFilter.GaussianBlur(lado // 10)))
+
+    rec = Image.open(FUNDOS / f"recorte_{pose}.png").convert("RGBA")
+    caixa = (20, 130, 1260, 1370)  # topo do cabelo até os ombros, rosto no centro
+    rec = rec.crop(caixa).resize((lado, lado), Image.LANCZOS)
+    contorno = rec.getchannel("A").filter(ImageFilter.MaxFilter(11)).filter(ImageFilter.GaussianBlur(5))
+    aura = Image.new("RGBA", rec.size, (*NEVOA, 0))
+    aura.putalpha(contorno.point(lambda v: int(v * 0.8)))
+    bg.alpha_composite(aura, (0, 0))
+    bg.alpha_composite(rec, (0, 0))
+
+    est = Image.new("RGBA", bg.size)
+    de = ImageDraw.Draw(est)
+    for cx, cy, r in [(.17, .25, .045), (.86, .3, .03), (.12, .4, .018)]:
+        _estrela(de, lado * cx, lado * cy, lado * r, (*DOURADO, 255))
+    bg.alpha_composite(est.filter(ImageFilter.GaussianBlur(4)))
+    bg.alpha_composite(est)
+
+    quad = bg.convert("RGB")
+    quad.save(saida)
+    m = Image.new("L", (lado, lado), 0)
+    ImageDraw.Draw(m).ellipse((0, 0, lado - 1, lado - 1), fill=255)
+    red = Image.new("RGBA", (lado, lado))
+    red.paste(quad, (0, 0), m)
+    ImageDraw.Draw(red).ellipse((6, 6, lado - 7, lado - 7), outline=(*LILAS, 255), width=10)
+    red.save(saida.with_name(saida.stem + "_redondo.png"))
+    return saida
+
+
 def previa(banner_png: Path, saida: Path) -> Path:
     """Mostra como o banner aparece na TV, no computador e no celular."""
     b = Image.open(banner_png).convert("RGB")
@@ -148,11 +185,14 @@ def previa(banner_png: Path, saida: Path) -> Path:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("modo", choices=["banner"])
+    ap.add_argument("modo", choices=["banner", "perfil"])
     ap.add_argument("--fundo", default="rua_33")
     ap.add_argument("--pose", default="animada")
     ap.add_argument("--saida", default=str(CANAL / "banner_youtube.png"))
     a = ap.parse_args()
+    if a.modo == "perfil":
+        print(perfil(a.fundo, a.pose, CANAL / "perfil.png"))
+        return
     out = banner(a.fundo, a.pose, Path(a.saida))
     p = previa(out, out.with_name(out.stem + "_previa.jpg"))
     print(out, p)

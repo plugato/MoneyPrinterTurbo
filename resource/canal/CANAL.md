@@ -5,9 +5,9 @@
 | `banner_youtube.png` (2560×1440) | Banner do YouTube. Texto e Shion ficam na área segura de 1546×423 | YouTube Studio → Personalização → Branding → Imagem do banner |
 | `banner_youtube_previa.jpg` | Como o banner aparece na TV, no computador e no celular | (só conferência) |
 | `marca_dagua.png` (150×150) | Marca d'água que aparece no canto dos vídeos | Branding → Marca d'água do vídeo |
-| `../avatar/perfil_redondo.png` | Foto do canal (YouTube e Instagram) | Branding → Imagem |
+| `perfil.png` / `perfil_redondo.png` (1024×1024) | Foto do canal (YouTube e Instagram): rosto da Shion sobre a rua do banner | Branding → Imagem (sobe a quadrada; o YouTube recorta em círculo) |
 
-Refazer o banner: `~/AI/ComfyUI/.venv/bin/python ferramentas/canal_arte.py banner --fundo rua_33 --pose animada`
+Refazer: `~/AI/ComfyUI/.venv/bin/python ferramentas/canal_arte.py banner` (ou `perfil`), com `--fundo rua_33 --pose animada`
 (textos no topo do script: `TITULO`, `SUB`, `SELO`).
 
 ## Descrição do canal
