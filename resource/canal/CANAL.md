@@ -16,7 +16,7 @@ Refazer: `~/AI/ComfyUI/.venv/bin/python ferramentas/canal_arte.py banner` (ou `p
 
 ## Descrição do canal
 
-Oi! Eu sou a Shion 💜 Moro na Liberdade, em São Paulo, e passo o dia caçando os detalhes de anime que passam batido: o que o autor escondeu, o que mudou do mangá pro anime, o ranking que ninguém teve coragem de fazer.
+Oi! Eu sou a Shion 💜 Moro no interior do Paraná e passo o dia caçando os detalhes de anime que passam batido: o que o autor escondeu, o que mudou do mangá pro anime, o ranking que ninguém teve coragem de fazer.
 
 Ne, você sabia...? Se não sabia, fica aqui que eu te conto. ✨
 

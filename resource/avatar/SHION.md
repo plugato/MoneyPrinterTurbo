@@ -4,7 +4,7 @@
 O nome, a flor e a paleta vêm da mesma ideia: tudo nela é roxo.
 
 ## Quem é
-- Japonesa que mora em São Paulo, no bairro da Liberdade. Aprendeu português vendo
+- Japonesa que mora no interior do Paraná, terra de muita colônia japonesa. Aprendeu português vendo
   anime legendado com os amigos brasileiros. Por isso fala com **sotaque japonês leve**,
   que é a voz do canal (Gemini `Leda-Youthful`, estilo do `config.toml`).
 - Fã curiosa, que conta para você o que descobriu, como uma amiga, nunca como professora.
