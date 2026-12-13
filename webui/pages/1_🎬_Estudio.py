@@ -415,6 +415,8 @@ with tabs[5]:
                 "% assistido (YT)": (m.get("youtube") or {}).get("retencao"),
                 "Seg. médios (YT)": (m.get("youtube") or {}).get("seg_medios"),
                 "Inscritos ganhos": (m.get("youtube") or {}).get("inscritos"),
+                "% assistido (IG)": (m.get("instagram") or {}).get("retencao"),
+                "Seg. médios (IG)": (m.get("instagram") or {}).get("seg_medios"),
                 "Curtidas": sum((v.get("likes") or 0) for v in m.values()),
                 "Comentários": sum((v.get("comments") or 0) for v in m.values()),
             })
@@ -424,9 +426,13 @@ with tabs[5]:
                 "% assistido (YT)", help="Quanto do vídeo as pessoas assistem em média (YouTube Analytics). "
                 "Acima de 80% o YouTube mostra o Short para mais gente.", format="%.0f%%", min_value=0, max_value=100),
             "Seg. médios (YT)": st.column_config.NumberColumn("Seg. médios (YT)", format="%d s"),
+            "% assistido (IG)": st.column_config.ProgressColumn(
+                "% assistido (IG)", help="Tempo médio assistido no Instagram ÷ duração do Reel.",
+                format="%.0f%%", min_value=0, max_value=100),
+            "Seg. médios (IG)": st.column_config.NumberColumn("Seg. médios (IG)", format="%.1f s"),
         })
-        st.caption("Retenção (% assistido, segundos médios, inscritos) vem do YouTube Analytics e chega "
-                   "2 a 3 dias depois da publicação; vazio = ainda não chegou.")
+        st.caption("Retenção do YouTube (YouTube Analytics) chega 2 a 3 dias depois da publicação; a do "
+                   "Instagram sai na hora (tempo médio assistido ÷ duração do Reel). Vazio = ainda não chegou.")
         ret = df.dropna(subset=["% assistido (YT)"])
         if len(ret) >= 2:
             st.markdown("**% assistido por vídeo (YouTube)**")

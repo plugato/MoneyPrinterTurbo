@@ -429,14 +429,35 @@ def instagram_publish(item: dict, caption: str) -> tuple[str, str]:
 
 def instagram_insights(media_id: str) -> dict:
     data = _ig("GET", f"/{media_id}/insights",
-               params={"metric": "views,reach,likes,comments,shares,saved"})
+               params={"metric": "views,reach,likes,comments,shares,saved,ig_reels_avg_watch_time"})
     out = {}
     for row in data.get("data") or []:
         values = row.get("values") or [{}]
         value = (row.get("total_value") or {}).get("value", values[0].get("value"))
-        if isinstance(value, (int, float)):
+        if not isinstance(value, (int, float)):
+            continue
+        if row["name"] == "ig_reels_avg_watch_time":  # vem em milissegundos
+            out["seg_medios"] = round(value / 1000, 1)
+        else:
             out["saves" if row["name"] == "saved" else row["name"]] = value
     return out
+
+
+def duracao_video(item: dict) -> float | None:
+    """Duração do vídeo em segundos (guardada em extra["duracao"] depois da 1ª leitura)."""
+    extra = item.get("extra") or {}
+    if extra.get("duracao"):
+        return float(extra["duracao"])
+    path = item.get("video_path") or ""
+    if not os.path.isfile(path):
+        return None
+    import subprocess
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
+                             capture_output=True, text=True, timeout=30).stdout.strip()
+        return round(float(out), 1)
+    except (ValueError, OSError, subprocess.SubprocessError):
+        return None
 
 
 def instagram_account() -> dict:
@@ -609,6 +630,12 @@ def refresh_metrics(items: list[dict]) -> int:
         if mid and instagram_ready():
             try:
                 metricas["instagram"] = instagram_insights(mid)
+                dur = duracao_video(it)
+                if dur:
+                    extra["duracao"] = dur
+                    seg = metricas["instagram"].get("seg_medios")
+                    if seg:
+                        metricas["instagram"]["retencao"] = round(min(100.0, 100 * seg / dur), 1)
             except Exception as exc:
                 logger.warning(f"estudio: métricas do Instagram de #{it['id']} indisponíveis: {exc}")
         if metricas:

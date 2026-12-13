@@ -432,8 +432,10 @@ def performance_summary(limit: int = 30) -> str:
             for k, v in sorted(d.items(), key=lambda kv: -sum(kv[1]) / len(kv[1]))
         )
 
-    def ret(i):
-        return ((i.get("extra") or {}).get("metricas") or {}).get("youtube", {}).get("retencao")
+    def ret(i):  # YouTube Analytics; sem ele ainda, o do Instagram (sai na hora)
+        m = (i.get("extra") or {}).get("metricas") or {}
+        yt = (m.get("youtube") or {}).get("retencao")
+        return yt if yt is not None else (m.get("instagram") or {}).get("retencao")
 
     def linha(i):
         r = ret(i)
