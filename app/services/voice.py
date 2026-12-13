@@ -2044,6 +2044,26 @@ def _normalized_words(value: str) -> list:
     return re.findall(r"[a-z0-9]+", value)
 
 
+_WHISPER = None
+
+
+def _whisper_heard(mp3: bytes) -> list[str]:
+    global _WHISPER
+    try:
+        from faster_whisper import WhisperModel
+
+        if _WHISPER is None:
+            _WHISPER = WhisperModel("small", device="cpu", compute_type="int8")
+        with tempfile.NamedTemporaryFile(suffix=".mp3") as fh:
+            fh.write(mp3)
+            fh.flush()
+            segs, _ = _WHISPER.transcribe(fh.name, language="pt")
+            return _normalized_words(" ".join(seg.text for seg in segs))
+    except Exception as e:
+        logger.warning(f"Gemini TTS: checagem local (Whisper) falhou: {e}")
+        return []
+
+
 def _gemini_tts_audio_problem(client, segment, text: str, style_prompt: str) -> str:
     """Transcreve o início do áudio e diz o que está errado ("" se estiver ok).
 
@@ -2077,6 +2097,11 @@ def _gemini_tts_audio_problem(client, segment, text: str, style_prompt: str) -> 
         except Exception as e:
             logger.warning(f"Gemini TTS audio check failed with {model}: {e}")
     if not heard:
+        # Sem a checagem do Gemini (cota/503), confere com o Whisper local:
+        # aceitar sem conferir deixou a instrução de estilo lida no vídeo.
+        heard = _whisper_heard(buf.getvalue())
+    if not heard:
+        logger.warning("Gemini TTS: não deu para conferir o áudio; aceitando")
         return ""
 
     def grams(words, n=4):
