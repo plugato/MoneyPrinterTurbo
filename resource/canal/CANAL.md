@@ -23,6 +23,19 @@ Ne, você sabia...? Se não sabia, fica aqui que eu te conto. ✨
 📅 Vídeo novo todo dia, às 12h e às 19h
 💬 Comenta o anime que você quer que eu investigue no próximo vídeo!
 
+Curiosidades de anime, teorias, rankings e segredos de Black Clover, One Piece, Naruto, Jujutsu Kaisen e muito mais.
+
+## Descrição em inglês (tradução do YouTube)
+
+Hi! I'm Shion 💜 I live in the countryside of Paraná, Brazil, and I spend my days hunting down the anime details everyone misses: what the author hid, what changed from the manga to the anime, the rankings nobody dared to make.
+
+Ne, did you know...? If you didn't, stick around and I'll tell you. ✨
+
+📅 New video every day at 12pm and 7pm (Brasília time)
+💬 Comment the anime you want me to investigate next!
+
+Anime trivia, theories, rankings and secrets from Black Clover, One Piece, Naruto, Jujutsu Kaisen and more. Videos are narrated in Brazilian Portuguese.
+
 ## Bio do Instagram (até 150 caracteres)
 
 Shion 💜 curiosidades de anime que ninguém te contou
