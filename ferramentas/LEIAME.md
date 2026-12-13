@@ -8,7 +8,7 @@ Rodam **dentro do container** (`docker cp` + `docker exec moneyprinterturbo-api 
   `storage/local_videos/anime/<anime>/` (código em `app/services/anime_images.py`).
   `anime_imagens.py "Nome do anime"` faz o mesmo pela linha de comando.
 - `youtube_upload.py lote.json`: publica vídeos prontos no YouTube via Upload-Post
-  (perfil `default`, canal Shion Curiosidades, antigo anime_shorts). `lote.json` = lista de
+  (perfil `default`, canal Ne, Shion!, antigo anime_shorts). `lote.json` = lista de
   `{"id": task_id, "title", "desc", "tags"}`. Público, não infantil.
 
 ## Sincronia e cartela do gancho

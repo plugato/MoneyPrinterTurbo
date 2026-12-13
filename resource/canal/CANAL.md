@@ -1,8 +1,7 @@
 # Identidade do canal
 
-**Nome:** Shion Curiosidades · **@:** `@shioncuriosidades` (antes: anime_shorts).
-Escolhido por ser entendido na hora, ter a palavra que as pessoas buscam e servir para anime
-e para os explicativos de outros assuntos. "Ne" (ね, o "né?/ei" japonês) fica só no bordão.
+**Nome:** Ne, Shion! · **@:** `@neshion-j5n` (antes: anime_shorts). Escolha do dono do canal.
+"Ne" (ね) é o "ei / né?" japonês: "Ei, Shion!". O bordão dela é "Ne, você sabia...?".
 
 | Arquivo | Para quê | Onde subir |
 |---|---|---|

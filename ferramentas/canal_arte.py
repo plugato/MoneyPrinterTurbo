@@ -31,8 +31,7 @@ LILAS = (200, 172, 214)
 NEVOA = (231, 223, 246)
 DOURADO = (212, 166, 64)
 
-NOME = "SHION CURIOSIDADES"
-TITULO = "Ne, você sabia?"
+TITULO = "Ne, Shion!"
 SUB = "Curiosidades de anime que ninguém te contou"
 SELO = "VÍDEO NOVO TODO DIA · 12H E 19H"
 
@@ -100,18 +99,16 @@ def banner(fundo: str, pose: str, saida: Path) -> Path:
 
     # Textos, dentro da área segura.
     x0 = SEGURA[0] + 40
-    f1 = ImageFont.truetype(str(FONTE), 132)
+    f1 = ImageFont.truetype(str(FONTE), 150)
     f2 = ImageFont.truetype(str(FONTE_M), 46)
     f3 = ImageFont.truetype(str(FONTE), 34)
-    f0 = ImageFont.truetype(str(FONTE), 38)
-    _texto(bg, (x0 + 6, SEGURA[1] + 14), " ".join(NOME), f0, DOURADO, NOITE, 2)
-    _texto(bg, (x0, SEGURA[1] + 62), TITULO, f1, NEVOA, VIOLETA, 6)
-    _texto(bg, (x0 + 4, SEGURA[1] + 232), SUB, f2, LILAS, NOITE, 2)
+    _texto(bg, (x0, SEGURA[1] + 40), TITULO, f1, NEVOA, VIOLETA, 6)
+    _texto(bg, (x0 + 4, SEGURA[1] + 215), SUB, f2, LILAS, NOITE, 2)
 
     # Selo dourado.
     d = ImageDraw.Draw(bg)
     tb = d.textbbox((0, 0), SELO, font=f3)
-    sx, sy = x0 + 4, SEGURA[1] + 318
+    sx, sy = x0 + 4, SEGURA[1] + 310
     d.rounded_rectangle((sx, sy, sx + tb[2] + 64, sy + 64), radius=32, fill=(*NOITE, 220), outline=DOURADO, width=3)
     _estrela(d, sx + 30, sy + 32, 15, DOURADO)
     d.text((sx + 52, sy + 32 - (tb[1] + tb[3]) / 2), SELO, font=f3, fill=NEVOA)
