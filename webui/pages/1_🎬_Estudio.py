@@ -355,7 +355,7 @@ with tabs[4]:
                 col_t.caption("🚀 Publicando agora...")
             with col_h.popover("✏️ Mudar horário", width="stretch"):
                 atual = datetime.fromisoformat(item["agendado_para"])
-                d = st.date_input("Dia", atual.date(), min_value=date.today(), key=f"d_{item['id']}")
+                d = st.date_input("Dia", atual.date(), min_value=min(date.today(), atual.date()), key=f"d_{item['id']}")
                 h = st.time_input("Hora", atual.time(), step=timedelta(minutes=15), key=f"h_{item['id']}")
                 if st.button("Salvar", key=f"save_{item['id']}"):
                     novo = datetime.combine(d, h).strftime("%Y-%m-%dT%H:%M:00")
