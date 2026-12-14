@@ -21,6 +21,7 @@ import requests
 from loguru import logger
 
 from app.estudio import comentario, db, playlists
+from app.estudio import trava_audio
 
 GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
@@ -196,6 +197,7 @@ def _yt_status(publish_at: datetime | None) -> dict:
 
 
 def youtube_upload(item: dict, description: str, publish_at: datetime | None) -> str:
+    trava_audio.garantir(item["video_path"], item.get("roteiro") or "")
     path = item["video_path"]
     if not os.path.isfile(path):
         raise DirectError("arquivo do vídeo não existe mais")
@@ -373,6 +375,7 @@ def instagram_refresh_token(force: bool = False) -> bool:
 
 
 def instagram_publish(item: dict, caption: str) -> tuple[str, str]:
+    trava_audio.garantir(item["video_path"], item.get("roteiro") or "")
     """Cria o contêiner de Reels, envia o arquivo, espera processar e publica."""
     path = item["video_path"]
     if not os.path.isfile(path):

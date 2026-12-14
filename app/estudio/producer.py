@@ -17,7 +17,7 @@ from loguru import logger
 from moviepy import AudioFileClip
 
 from app.config import config
-from app.estudio import bordao, fecho
+from app.estudio import bordao, fecho, trava_audio
 from app.models.schema import MaterialInfo, VideoAspect, VideoParams
 from app.services import anime_images, hook_card, llm, reviewer, scene_matcher, script_editor, slideshow, video
 from app.services import state as sm
@@ -286,6 +286,7 @@ def produce(item: dict) -> dict:
 
     video_path = result["videos"][0]
     script = str(result.get("script") or "")
+    trava_audio.garantir(video_path, script)  # vídeo com a instrução de voz lida nem chega à revisão
     equipe = review_and_fix(task_id, params, video_path)
     equipe["avatar"] = _com_shion(video_path)
     equipe["roteiro"] = {**revisao_roteiro, "rascunho": rascunho}
