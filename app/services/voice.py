@@ -2117,6 +2117,48 @@ def _gemini_tts_audio_problem(client, segment, text: str, style_prompt: str) -> 
     return ""
 
 
+def _gemini_tts_trim_instruction(segment, text: str, style_prompt: str = ""):
+    """Corta a instrução de estilo lida no começo do áudio (None se não achar onde cortar).
+
+    Usa o Whisper local com o tempo de cada palavra: corta logo depois do fim
+    da instrução ("...sem acrescentar nada") ou, se não achar, logo antes das
+    primeiras palavras do roteiro."""
+    global _WHISPER
+    try:
+        from faster_whisper import WhisperModel
+
+        if _WHISPER is None:
+            _WHISPER = WhisperModel("small", device="cpu", compute_type="int8")
+        with tempfile.NamedTemporaryFile(suffix=".mp3") as fh:
+            segment[:30000].export(fh.name, format="mp3")
+            segs, _ = _WHISPER.transcribe(fh.name, language="pt", word_timestamps=True)
+            words = []
+            for seg in segs:
+                for w in seg.words or []:
+                    for norm in _normalized_words(w.word):
+                        words.append((norm, w.start, w.end))
+    except Exception as e:
+        logger.warning(f"Gemini TTS: não deu para cortar a instrução: {e}")
+        return None
+    heard = [w for w, _, _ in words]
+    cut_ms = None
+    tail = _normalized_words(style_prompt)[-3:]
+    if len(tail) == 3:
+        for i in range(len(heard) - 2, -1, -1):
+            if sum(a == b for a, b in zip(heard[i : i + 3], tail)) >= 2:
+                last = min(i + 2, len(words) - 1)
+                cut_ms = int(words[last][2] * 1000) + 150
+                break
+    if cut_ms is None:
+        script = _normalized_words(text)[:4]
+        for i in range(len(heard) - 2):
+            if len(script) >= 3 and sum(a == b for a, b in zip(heard[i : i + 4], script)) >= 3:
+                cut_ms = max(0, int(words[i][1] * 1000) - 120)
+                break
+    if cut_ms is None or cut_ms < 1500 or cut_ms >= len(segment) - 1000:
+        return None
+    return segment[cut_ms:]
+
 def _decode_gemini_tts_audio(audio_bytes: bytes):
     from pydub import AudioSegment
 
@@ -2259,19 +2301,30 @@ def gemini_tts(
                     logger.error(f"Failed to decode Gemini TTS audio: {e}")
                     continue
 
-                audio_segment = candidate_segment
                 if not style_prompt:
+                    audio_segment = candidate_segment
                     break
                 problem = _gemini_tts_audio_problem(
                     client, candidate_segment, text, style_prompt
                 )
                 if not problem:
+                    audio_segment = candidate_segment
                     break
+                # Áudio rejeitado nunca é usado como está: antes, se a cota dos
+                # modelos acabava no meio das tentativas, o último áudio (com a
+                # instrução lida) ia para o vídeo.
                 logger.warning(f"Gemini TTS audio rejected ({problem}), regenerating")
-                if attempt >= max_attempts:
-                    logger.error("Gemini TTS: all attempts rejected by the audio check")
-                    return None
+                if problem == "instruction read aloud":
+                    trimmed = _gemini_tts_trim_instruction(candidate_segment, text, style_prompt)
+                    if trimmed is not None and not _gemini_tts_audio_problem(
+                        client, trimmed, text, style_prompt
+                    ):
+                        logger.warning("Gemini TTS: instrução cortada do começo do áudio")
+                        audio_segment = trimmed
+                        break
 
+        if audio_segment is None and attempt >= 1:
+            logger.error("Gemini TTS: all attempts rejected by the audio check")
         if audio_segment is None:
             logger.error("Gemini TTS produced no usable audio")
             return None
