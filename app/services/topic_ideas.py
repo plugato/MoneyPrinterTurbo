@@ -123,6 +123,14 @@ Regras:
 - Gancho: afirmação concreta e surpreendente que já entrega o assunto (nome do
   personagem + o detalhe), nunca uma pergunta vaga.
 - Só fatos reais e verificáveis; nada inventado.
+- Os vídeos do canal que mais passaram de 1.000 views (e engajaram mais) eram de dois tipos:
+  (a) pergunta de escolha com ranking ou comparação, que faz o espectador tomar partido e
+  comentar ("qual espada do Asta é a mais perigosa?", "quem é o mais forte dos três?",
+  "Asta ou Yuno?"); (b) fato com emoção por trás, uma lenda real, uma morte, uma piada
+  escondida que muda como se vê a cena. Pelo menos um terço das ideias deve ser do
+  tipo (a), com "formato" ranking ou comparação e o vídeo terminando em uma pergunta
+  de escolha que convide a comentar; pelo menos um terço do tipo (b).
+  O gancho continua sendo uma afirmação concreta; a pergunta de escolha fica para o fim.
 - Varie os formatos entre as ideias.
 - Escreva em {language or "português do Brasil"}.
 
