@@ -58,7 +58,7 @@ def _slots(cues, duration: float, clip_duration: float = TARGET_SCENE) -> list[d
     juntam à seguinte e frases longas são divididas. Legenda palavra por
     palavra: as palavras são agrupadas até uma pontuação ou ~3 s.
     """
-    target = max(1.2, float(clip_duration or TARGET_SCENE))
+    target = max(0.9, float(clip_duration or TARGET_SCENE))
     # Ritmo rápido (shorts, ~2 s por cena): cenas mínimas e máximas proporcionais.
     min_scene = min(MIN_SCENE, target * 0.6)
     max_scene = max(min_scene + 0.6, min(MAX_SCENE, target * 1.5))

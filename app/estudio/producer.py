@@ -37,6 +37,20 @@ def _collection_files(anime: str) -> list[str]:
     return collections[slug]
 
 
+def _ritmo(item: dict) -> int:
+    """Segundos por cena. Anime com clipes reais corta a ~1 s (estilo edit de anime);
+    com imagens paradas fica no ritmo antigo (estudio_short_cena, 2 s)."""
+    base = int(config.app.get("estudio_short_cena", 2))
+    try:
+        from app.services import trechos_short
+
+        if item.get("anime") and trechos_short.clipes(item["anime"]):
+            return max(1, int(config.app.get("estudio_short_cena_clipes", 1)))
+    except Exception as exc:
+        logger.warning(f"estudio: ritmo dos clipes ignorado: {exc}")
+    return base
+
+
 def build_params(item: dict, voice_name: str | None = None) -> VideoParams:
     ui = config.ui
     bgm_type = ui.get("bgm_type") or "random"
@@ -60,7 +74,7 @@ def build_params(item: dict, voice_name: str | None = None) -> VideoParams:
         video_fit_mode=ui.get("video_fit_mode") or "cover",
         image_motion=ui.get("image_motion") or "zoom",
         # Shorts do Estúdio: uma cena a cada ~2 s (estudio_short_cena no config.toml).
-        video_clip_duration=int(config.app.get("estudio_short_cena", 2)),
+        video_clip_duration=_ritmo(item),
         video_concat_mode="random",
         video_transition_mode=ui.get("video_transition_mode") or "None",
         video_count=1,
@@ -81,6 +95,7 @@ def build_params(item: dict, voice_name: str | None = None) -> VideoParams:
         stroke_color=ui.get("stroke_color") or "#000000",
         stroke_width=float(ui.get("stroke_width") or 1.5),
         hook_card_enabled=bool(ui.get("hook_card_enabled", True)),
+        subtitle_highlight=bool(config.app.get("estudio_legenda_destaque", True)),
         n_threads=int(config.app.get("n_threads") or 4),
         skip_auto_upload=True,
     )

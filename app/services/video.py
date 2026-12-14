@@ -2004,7 +2004,15 @@ def generate_video(
                 )
             )
             text_clips = []
-            for item in sub.subtitles:
+            for n_item, item in enumerate(sub.subtitles):
+                if getattr(params, "subtitle_highlight", False):
+                    from app.services import legenda_destaque
+
+                    text_clips.extend(legenda_destaque.clips(
+                        item, video_width, video_height, font_path, int(params.font_size),
+                        float(params.custom_position), n_item,
+                    ))
+                    continue
                 clip = create_text_clip(subtitle_item=item)
                 text_clips.append(clip)
             # An opaque background keeps MoviePy from building a full-size mask

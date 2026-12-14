@@ -177,6 +177,8 @@ class VideoParams(BaseModel):
     custom_system_prompt: str = Field(default="", max_length=8000)
     # Cartela do gancho nos primeiros segundos; texto vazio = gerado do roteiro.
     hook_card_enabled: bool = bool(config.ui.get("hook_card_enabled", False))
+    # Legenda curta com a palavra-chave em cor (estilo edit de anime); só o Estúdio liga.
+    subtitle_highlight: bool = False
     hook_text: str = Field(default="", max_length=200)
     # Não publicar automaticamente ao terminar (usado pelo Estúdio).
     skip_auto_upload: bool = False

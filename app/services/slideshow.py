@@ -132,6 +132,31 @@ def supports(paths: list[str]) -> bool:
 SHORT_CROSSFADE = 0.12
 PUNCH = 0.10   # começa 10% mais perto e volta ao normal em PUNCH_TIME
 PUNCH_TIME = 0.28
+# Ritmo de edit de anime (cenas de ~1 s): em alguns cortes, um clarão branco; em outros,
+# um zoom com borrão. Só quando o vídeo tem muitas cenas (senão ficaria exagerado).
+FX_MIN_SCENES = 20
+FLASH_TIME = 0.09
+ZOOM_FX_TIME = 0.12
+
+
+def _cut_fx(frame: np.ndarray, t: float, starts: list[float]) -> np.ndarray:
+    k = int(np.searchsorted(starts, t))
+    for kk in (k - 1, k):
+        if not 1 <= kk < len(starts):
+            continue
+        d = abs(t - starts[kk])
+        kind = kk % 4
+        if kind == 0 and d < FLASH_TIME:
+            a = 0.6 * (1 - d / FLASH_TIME)
+            return (frame * (1 - a) + 255 * a).astype(np.uint8)
+        if kind == 2 and d < ZOOM_FX_TIME:
+            a = 0.55 * (1 - d / ZOOM_FX_TIME)
+            h, w = frame.shape[:2]
+            big = Image.fromarray(frame).resize((int(w * 1.16), int(h * 1.16)), Image.BILINEAR)
+            x0, y0 = (big.width - w) // 2, (big.height - h) // 2
+            big = np.asarray(big.crop((x0, y0, x0 + w, y0 + h)))
+            return (frame * (1 - a) + big * a).astype(np.uint8)
+    return frame
 
 
 def _frame_function(scenes, size, total):
@@ -195,6 +220,8 @@ def _frame_function(scenes, size, total):
         elif i > 0 and t < starts[i] + half:
             w = _ease((t - (starts[i] - half)) / crossfade)
             frame = (frame_of(i - 1, t) * (1 - w) + frame * w).astype(np.uint8)
+        if vertical and len(scenes) >= FX_MIN_SCENES:
+            frame = _cut_fx(frame, t, starts)
         return frame
 
     return make_frame
