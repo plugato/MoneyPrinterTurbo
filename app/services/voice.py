@@ -2074,14 +2074,14 @@ def _gemini_tts_audio_problem(client, segment, text: str, style_prompt: str) -> 
     from google.genai import types
 
     buf = io.BytesIO()
-    segment[:15000].export(buf, format="mp3")
+    segment[:20000].export(buf, format="mp3")
     models = [
         config.app.get("gemini_tts_check_model")
         or config.app.get("gemini_model_name")
         or "gemini-3.5-flash-lite",
         "gemini-3.6-flash",
     ]
-    heard = None
+    heard_gemini = None
     for model in dict.fromkeys(models):
         try:
             response = client.models.generate_content(
@@ -2092,15 +2092,14 @@ def _gemini_tts_audio_problem(client, segment, text: str, style_prompt: str) -> 
                     "neste áudio. Responda só com a transcrição.",
                 ],
             )
-            heard = _normalized_words(response.text or "")
+            heard_gemini = _normalized_words(response.text or "")
             break
         except Exception as e:
             logger.warning(f"Gemini TTS audio check failed with {model}: {e}")
-    if not heard:
-        # Sem a checagem do Gemini (cota/503), confere com o Whisper local:
-        # aceitar sem conferir deixou a instrução de estilo lida no vídeo.
-        heard = _whisper_heard(buf.getvalue())
-    if not heard:
+    # O Whisper local SEMPRE confere também: o Gemini às vezes "limpa" a transcrição
+    # e deixou passar a instrução lida (#63 e #64 foram ao ar com ela).
+    heard_whisper = _whisper_heard(buf.getvalue())
+    if not heard_gemini and not heard_whisper:
         logger.warning("Gemini TTS: não deu para conferir o áudio; aceitando")
         return ""
 
@@ -2108,12 +2107,20 @@ def _gemini_tts_audio_problem(client, segment, text: str, style_prompt: str) -> 
         return {tuple(words[i : i + n]) for i in range(len(words) - n + 1)}
 
     script = _normalized_words(text)
-    if (grams(heard) & grams(_normalized_words(style_prompt))) - grams(script):
-        return "instruction read aloud"
-    first = heard[:10]
-    expected = set(script[:25])
-    if len(first) >= 5 and sum(w in expected for w in first) / len(first) < 0.5:
-        return "audio does not start with the script"
+    style = _normalized_words(style_prompt)
+    for heard in (heard_gemini, heard_whisper):
+        if not heard:
+            continue
+        if (grams(heard) & grams(style)) - grams(script):
+            return "instruction read aloud"
+    for heard in (heard_whisper, heard_gemini):
+        if not heard:
+            continue
+        first = heard[:10]
+        expected = set(script[:25])
+        if len(first) >= 5 and sum(w in expected for w in first) / len(first) < 0.5:
+            return "audio does not start with the script"
+        break
     return ""
 
 
