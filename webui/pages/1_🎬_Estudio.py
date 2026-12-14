@@ -211,6 +211,26 @@ with tabs[2]:
 
     _fila()
 
+def _capa(video: str) -> str:
+    """Quadro do vídeo (aos 3 s) salvo ao lado dele, para a lista de revisão."""
+    capa = os.path.splitext(video)[0] + "-capa.jpg"
+    ok = os.path.isfile(capa) and os.path.getsize(capa) > 0
+    if not ok or os.path.getmtime(capa) < os.path.getmtime(video):
+        import subprocess
+        tmp = f"{capa}.{os.getpid()}.jpg"  # escreve à parte: duas abas abertas não corrompem a capa
+        try:
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", "3", "-i", video,
+                            "-frames:v", "1", "-vf", "scale=360:-2", tmp], timeout=60)
+            if os.path.isfile(tmp) and os.path.getsize(tmp) > 0:
+                os.replace(tmp, capa)
+        except Exception:
+            pass
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+    return capa if os.path.isfile(capa) and os.path.getsize(capa) > 0 else ""
+
+
 # ----------------------------------------------------------------- Revisão
 with tabs[3]:
     itens = db.list_by_status(db.STATUS_REVISAO, order="atualizado_em")
@@ -224,7 +244,17 @@ with tabs[3]:
             if longo and extra_i.get("miniatura") and os.path.isfile(extra_i["miniatura"]):
                 col_v.image(extra_i["miniatura"], caption="Miniatura")
             if os.path.isfile(item["video_path"]):
-                col_v.video(item["video_path"])
+                # Só o vídeo aberto vai para o navegador: com 10+ vídeos de 20-30 MB
+                # carregados juntos a página travava.
+                if st.session_state.get("rev_aberto") == item["id"]:
+                    col_v.video(item["video_path"])
+                else:
+                    capa = _capa(item["video_path"])
+                    if capa:
+                        col_v.image(capa)
+                    if col_v.button("▶️ Assistir", key=f"ver_{item['id']}", use_container_width=True):
+                        st.session_state["rev_aberto"] = item["id"]
+                        st.rerun()
             else:
                 col_v.error("Arquivo do vídeo não encontrado.")
             with col_info:
