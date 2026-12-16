@@ -1,5 +1,7 @@
 x-common-volumes: &common-volumes
   - ./:/MoneyPrinterTurbo
+  # Clipes de anime (dezenas de GB) ficam no disco M2, que tem mais espaço
+  - "/media/ancalagon/M2 2TB/mpt-clipes:/MoneyPrinterTurbo/storage/clipes"
 
 services:
   webui:
