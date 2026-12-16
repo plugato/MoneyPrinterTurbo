@@ -230,7 +230,8 @@ def cut(video: str, start: float, seconds: float, out: str, size: tuple[int, int
           f"fps={fps},format=yuv420p")
     tmp = out + ".part.mp4"
     r = _run(["ffmpeg", "-loglevel", "error", "-y", "-ss", f"{max(0.0, start):.3f}", "-i", video,
-              "-t", f"{seconds:.3f}", "-an", "-sn", "-vf", vf, "-c:v", "libx264", "-preset", "veryfast",
+              "-t", f"{seconds:.3f}", "-map", "0:v:0", "-an", "-sn", "-dn", "-map_chapters", "-1",
+              "-map_metadata", "-1", "-vf", vf, "-c:v", "libx264", "-preset", "veryfast",
               "-crf", "18", tmp], 600)
     if r.returncode != 0 or not os.path.isfile(tmp):
         raise RuntimeError(f"ffmpeg não cortou {os.path.basename(video)}: {r.stderr[-300:]}")
