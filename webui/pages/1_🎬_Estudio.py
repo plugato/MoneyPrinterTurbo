@@ -282,6 +282,11 @@ with tabs[3]:
                     comentario.texto(item), key=f"com_{item['id']}", height=90,
                     help="Vai no YouTube e no Instagram assim que publicar. Deixe vazio para não comentar. "
                          "As APIs não fixam comentário: fixe com 1 toque no app, se quiser.") or ""
+                _ar = (item.get("extra") or {}).get("auto_revisao")
+                if _ar:
+                    st.caption(f"🤖 Auto-revisão: nota {_ar.get('nota')} (mínimo {_ar.get('minimo')}) - "
+                               f"{_ar.get('motivo') or 'sem comentário'}"
+                               + (f" · defeitos: {', '.join(_ar['defeitos'])}" if _ar.get("defeitos") else ""))
                 with st.expander("Roteiro narrado"):
                     st.write(item["roteiro"])
                 b1, b2, b3 = st.columns(3)
@@ -479,7 +484,8 @@ with tabs[6]:
     st.markdown(
         "Todo dia, no horário escolhido, o Estúdio gera a pauta sozinho (animes em alta + "
         "o que deu certo no canal) e já manda os melhores temas para a produção. "
-        "**Você continua aprovando cada vídeo** na aba Revisão antes de ele ser agendado."
+        "**Auto-revisão:** a LLM local dá nota a cada Short pronto; nota boa aprova e publica sozinho, "
+        "o resto espera a sua revisão na aba Revisão."
     )
     with st.form("autopilot_form"):
         ativo = st.toggle("Piloto automático ligado", cfg["ativo"])
@@ -490,7 +496,10 @@ with tabs[6]:
         foco = st.text_input("Foco fixo (opcional)", cfg["foco"], placeholder="Ex.: só shounen, evitar romance")
         st.markdown("**Horários de publicação**")
         horarios = st.text_input("Horários (separados por vírgula)", ", ".join(publisher.slots()))
+        ar_on = st.toggle("Auto-revisão: publicar sozinho se a nota for boa", bool(cfg.get("auto_revisao", True)))
+        ar_nota = st.slider("Nota mínima (0 a 10)", 5.0, 10.0, float(cfg.get("auto_revisao_nota", 8.0)), 0.5)
         if st.form_submit_button("💾 Salvar", type="primary"):
+            settings.save({"auto_revisao": ar_on, "auto_revisao_nota": float(ar_nota)})
             autopilot.save({"ativo": ativo, "hora": hora.strftime("%H:%M"),
                             "quantidade": int(quantidade), "foco": foco.strip(),
                             "horarios": [h.strip() for h in horarios.split(",") if h.strip()]})

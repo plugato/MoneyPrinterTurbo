@@ -18,7 +18,7 @@ import traceback
 
 from loguru import logger
 
-from app.estudio import autopilot, db, longform, producer, publisher
+from app.estudio import auto_revisao, autopilot, db, longform, producer, publisher
 from app.explicador import estudio as explicativo
 
 POLL_SECONDS = 15
@@ -55,6 +55,10 @@ def housekeeping() -> None:
     """Tarefas rápidas que não devem esperar uma produção de 5 minutos."""
     autopilot.run_if_due()
     autopilot.run_long_if_due()
+    try:
+        auto_revisao.varrer()
+    except Exception as exc:
+        logger.warning(f"estudio: auto-revisão falhou: {exc}")
     publisher.schedule_approved()
     publisher.publish_due()
     now = time.time()
