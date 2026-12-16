@@ -94,9 +94,22 @@ def _build_prompt(
         focus_line += f"\n{performance}\n"
     if avoid:
         focus_line += "\nTemas que o canal JÁ fez ou já tem na pauta (não repita nem faça variações próximas):\n" + "\n".join(f"- {t}" for t in avoid[:60]) + "\n"
-    if preferidos:
+    if preferidos and longo:
         focus_line += ("\nO canal tem os episódios destes animes em vídeo (dê preferência a eles, as cenas "
                        "ficam muito melhores): " + ", ".join(preferidos) + "\n")
+    elif preferidos:
+        from app.services import trechos_short
+
+        linhas = []
+        for nome in preferidos:
+            try:
+                linhas.append(f"- {nome}: aparecem nos clipes {trechos_short.resumo(nome) or '(vários)'}")
+            except Exception:
+                linhas.append(f"- {nome}")
+        focus_line += ("\nOBRIGATÓRIO: TODAS as ideias devem ser destes animes, dos quais o canal tem clipes reais "
+                       "(o vídeo é montado com cenas do próprio anime). Escolha temas que dá para ILUSTRAR com o que "
+                       "aparece nos clipes: personagens e momentos listados abaixo. Não proponha tema centrado em "
+                       "personagem ou arco que não aparece na lista.\n" + "\n".join(linhas) + "\n")
     if longo:
         rules = _LONG_RULES.format(count=count, language=language or "português do Brasil")
         return f"""Você é estrategista de um canal de YouTube de anime e sabe o que segura a audiência.

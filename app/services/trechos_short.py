@@ -55,14 +55,17 @@ def clipes(anime: str) -> list[dict]:
     """Clipes avulsos do anime: [{"caminho", "descricao"}]."""
     from app.services import episodes
 
-    want = episodes._tokens(anime)
+    # "Dandadan (DAN DA DAN)", "Sousou no Frieren (Frieren: Beyond Journey's End)": vale o nome
+    # de fora e o de dentro dos parênteses; pasta cujo nome todo está no título também vale.
+    variantes = [anime, re.sub(r"\([^)]*\)", " ", anime)] + re.findall(r"\(([^)]*)\)", anime)
+    wants = [w for w in (episodes._tokens(v) for v in variantes) if w]
     melhor, nota = None, 0.0
     for pasta in os.listdir(clipes_root()):
         caminho = os.path.join(clipes_root(), pasta)
         have = episodes._tokens(pasta)
-        if not os.path.isdir(caminho) or not have or not want:
+        if not os.path.isdir(caminho) or not have or not wants:
             continue
-        s = len(want & have) / len(want | have)
+        s = max(max(len(w & have) / len(w | have), 0.9 if have <= w else 0.0) for w in wants)
         if s > nota:
             melhor, nota = caminho, s
     if not melhor or nota < 0.5:
@@ -195,3 +198,20 @@ Se nenhuma servir, responda {{}}."""
             logger.warning(f"trechos: corte falhou na cena {k}: {exc}")
     logger.info(f"trechos: {n} cena(s) do short com trecho de episódio")
     return feitos + n
+
+
+_STOP = {"O", "A", "Os", "As", "Um", "Uma", "Ele", "Ela", "Em", "No", "Na", "De", "Do", "Da", "Com", "Close",
+         "Plano", "Cena", "Clima", "Garota", "Garoto", "Homem", "Mulher", "Personagem", "Fundo", "Enquanto"}
+
+
+def resumo(anime: str, n: int = 14) -> str:
+    """Quem e o que mais aparece nos clipes do anime (dos .txt), para a pauta só propor
+    temas que dá para ilustrar com eles."""
+    from collections import Counter
+
+    c = Counter()
+    for clip in clipes(anime):
+        for w in set(re.findall(r"\b[A-ZÁÉÍÓÚÂÊÔÃÕ][\wáéíóúâêôãõç'-]{2,}", clip["descricao"])):
+            if w not in _STOP:
+                c[w] += 1
+    return ", ".join(w for w, _ in c.most_common(n))

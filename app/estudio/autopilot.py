@@ -45,6 +45,10 @@ def make_pauta(count: int, focus: str = "", anime: str = "", queue: int = 0, lon
         preferidos=preferidos,
     )
     if not longo and not anime:
+        if preferidos:
+            com = [i for i in ideas if _tem_clipes(i.get("anime") or "")]
+            if com:  # o LLM às vezes foge da lista: ideia sem clipes não entra
+                ideas = com
         ideas = _variar(ideas, animes, queue)
     ids = db.add_ideas(ideas)
     if longo:
@@ -53,6 +57,13 @@ def make_pauta(count: int, focus: str = "", anime: str = "", queue: int = 0, lon
     for vid in ids[:queue]:
         db.update(vid, status=db.STATUS_FILA)
     return ids
+
+
+def _tem_clipes(nome: str) -> bool:
+    try:
+        return len(trechos_short.clipes(nome)) >= 40
+    except Exception:
+        return False
 
 
 def _com_clipes() -> list[str]:
@@ -155,7 +166,7 @@ def run_if_due() -> bool:
         try:
             from app.estudio import continuacao
 
-            partes = continuacao.criar(limite=1)
+            partes = continuacao.criar(limite=1, aceita=_tem_clipes if _com_clipes() else None)
             if partes:
                 cfg["ultima_parte2"] = datetime.now(publisher.tz()).date().toordinal()
                 save(cfg)

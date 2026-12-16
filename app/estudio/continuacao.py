@@ -59,12 +59,15 @@ Responda APENAS com JSON:
     return {k: str(data.get(k) or "").strip() for k in ("tema", "gancho", "por_que")}
 
 
-def criar(limite: int = 1, fila: bool = True) -> list[tuple[int, int, str]]:
-    """Cria até `limite` continuações. Retorna [(id original, id novo, tema)]."""
+def criar(limite: int = 1, fila: bool = True, aceita=None) -> list[tuple[int, int, str]]:
+    """Cria até `limite` continuações. Retorna [(id original, id novo, tema)].
+    `aceita(anime) -> bool` filtra os animes (o piloto só aceita anime com clipes reais)."""
     out = []
     for item in candidatos():
         if len(out) >= limite:
             break
+        if aceita and not aceita(item.get("anime") or ""):
+            continue
         try:
             nova = ideia(item)
         except Exception as exc:
