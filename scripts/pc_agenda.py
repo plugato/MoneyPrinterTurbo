@@ -32,7 +32,7 @@ def agora(c) -> datetime:
 
 
 def db(sql, *a):
-    con = sqlite3.connect(f"file:{os.path.join(EST, 'estudio.db')}?mode=ro", uri=True, timeout=10)
+    con = sqlite3.connect(os.path.join(EST, 'estudio.db'), timeout=10)
     try:
         return con.execute(sql, a).fetchall()
     finally:
