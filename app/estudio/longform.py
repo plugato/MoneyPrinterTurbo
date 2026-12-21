@@ -28,6 +28,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from app.config import config
 from app.estudio import bordao, miniatura, producer
 from app.services import anime_images, episodes, fandom, llm, researcher, scene_matcher, slideshow, video, voice
+from app.services.trechos_short import ask_json as _ask_json, locate_moments  # noqa: F401
 from app.utils import utils
 
 SIZE = (1920, 1080)
@@ -41,22 +42,6 @@ def is_long(item: dict) -> bool:
 
 
 # ------------------------------------------------------------- helpers LLM
-def _ask_json(prompt: str, kind: str = "{"):
-    pattern = r"\{.*\}" if kind == "{" else r"\[.*\]"
-    last = None
-    for _ in range(2):
-        resp = llm._generate_response(prompt=prompt)
-        if isinstance(resp, str) and resp.startswith("Error: "):
-            last = resp
-            continue
-        m = re.search(pattern, llm._strip_code_fence(resp or ""), re.S)
-        try:
-            return json.loads(m.group(0)) if m else None
-        except ValueError as exc:
-            last = exc
-    raise RuntimeError(f"resposta inválida do modelo: {last}")
-
-
 # ---------------------------------------------------------------- pesquisa
 def research_notes(anime: str, tema: str, wiki: str) -> str:
     if not wiki:
@@ -224,57 +209,7 @@ def narrate(secs: list[dict], task_dir: str, voice_name: str) -> tuple[str, list
 
 
 # --------------------------------------------------------- momentos/trechos
-def locate_moments(anime: str, secs: list[dict]) -> dict[str, dict]:
-    """{id do momento: {arquivo, inicio, episodio}} para os episódios que temos."""
-    lib = episodes.find_anime(anime)
-    eps = (lib or {}).get("episodios") or {}
-    wanted: dict[int, list[tuple[str, dict]]] = {}
-    for si, s in enumerate(secs):
-        for mi, m in enumerate(s["momentos"]):
-            try:
-                ep = int(m.get("episodio"))
-            except (TypeError, ValueError):
-                continue
-            if ep in eps:
-                wanted.setdefault(ep, []).append((f"{si}.{mi}", m))
-    found = {}
-    for ep, moms in wanted.items():
-        path = eps[ep]
-        subs, origem = episodes.subtitles(path)
-        if not subs:
-            for mid, m in moms:
-                if m.get("minuto") is not None:
-                    found[mid] = {"arquivo": path, "inicio": float(m["minuto"]) * 60, "episodio": ep, "aprox": True}
-            continue
-        lines = "\n".join(f"{i}: [{int(a // 60)}:{int(a % 60):02d}] {t}" for i, (a, _, t) in enumerate(subs))
-        pedidos = "\n".join(
-            f"{mid}: minuto ~{m.get('minuto')} | tela: {m.get('tela') or m.get('descricao') or ''} | fala: {m.get('fala') or '-'}"
-            for mid, m in moms)
-        try:
-            pick = _ask_json(f"""Legenda do episódio {ep} de {anime} (número: [mm:ss] fala):
-{lines[:60000]}
-
-Para cada momento abaixo, diga o número da linha da legenda em que ele acontece (a fala ou o que está
-na tela, perto do minuto indicado). Use -1 se não achar.
-{pedidos}
-
-Responda APENAS com JSON: {{"id do momento": número da linha}}""") or {}
-        except Exception as exc:
-            logger.warning(f"longo: não localizei momentos do ep {ep}: {exc}")
-            pick = {}
-        for mid, m in moms:
-            try:
-                li = int(pick.get(mid, -1))
-            except (TypeError, ValueError):
-                li = -1
-            if 0 <= li < len(subs):
-                found[mid] = {"arquivo": path, "inicio": max(0.0, subs[li][0] - 0.4), "episodio": ep}
-            elif m.get("minuto") is not None:
-                found[mid] = {"arquivo": path, "inicio": float(m["minuto"]) * 60, "episodio": ep, "aprox": True}
-        logger.info(f"longo: ep {ep} ({origem}): {sum(1 for mid, _ in moms if mid in found)}/{len(moms)} momentos")
-    return found
-
-
+# (locate_moments/ask_json vivem no motor: app.services.trechos_short)
 def _section_of(t: float, times: list[tuple[float, float]]) -> int:
     for i, (a, b) in enumerate(times):
         if a <= t < b:

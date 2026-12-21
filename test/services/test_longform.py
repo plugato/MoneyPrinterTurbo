@@ -7,7 +7,7 @@ from unittest import mock
 from PIL import Image
 
 from app.estudio import longform, publisher
-from app.services import episodes
+from app.services import episodes, trechos_short
 
 
 def _fake_episode(folder: str, name: str, seconds: int = 40) -> str:
@@ -46,8 +46,8 @@ class LongformTests(unittest.TestCase):
                 {"episodio": 20, "minuto": 0.1, "tela": "Julius", "fala": "não sei ler"},
                 {"episodio": 99, "minuto": 1, "tela": "sem arquivo", "fala": None}]}]
             with mock.patch.object(episodes, "root", return_value=root), \
-                    mock.patch.object(longform, "_ask_json", return_value={"0.0": 0}):
-                found = longform.locate_moments("Black Clover", secs)
+                    mock.patch.object(trechos_short, "ask_json", return_value={"0.0": 0}):
+                found = trechos_short.locate_moments("Black Clover", secs)
             self.assertEqual(list(found), ["0.0"])
             self.assertEqual(found["0.0"]["arquivo"], ep)
             self.assertAlmostEqual(found["0.0"]["inicio"], 4.6, places=2)
@@ -66,7 +66,7 @@ class LongformTests(unittest.TestCase):
             task_dir = os.path.join(root, "task")
             os.makedirs(task_dir)
             with mock.patch.object(episodes, "root", return_value=root), \
-                    mock.patch.object(longform, "_ask_json", return_value={"0.0": 0}), \
+                    mock.patch.object(trechos_short, "ask_json", return_value={"0.0": 0}), \
                     mock.patch.object(longform.researcher, "research", return_value={"reais": []}), \
                     mock.patch.object(longform.scene_matcher, "build_catalog",
                                       return_value=[{"caminho": img, "tipo": "capa", "nome": "capa"}]), \

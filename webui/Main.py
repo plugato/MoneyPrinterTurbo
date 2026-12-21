@@ -99,9 +99,12 @@ st.set_page_config(
 
 # Retorno do login do Google (aba Contas do Estúdio): o Google redireciona
 # para http://localhost:8501/?code=...&state=estudio-youtube.
-if st.query_params.get("state") == "estudio-youtube" and st.query_params.get("code"):
+# O Estúdio é opcional (pacote separado); sem ele este bloco não faz nada.
+try:
     from app.estudio import direct as _estudio_direct
-
+except ImportError:
+    _estudio_direct = None
+if _estudio_direct and st.query_params.get("state") == "estudio-youtube" and st.query_params.get("code"):
     try:
         _canal = _estudio_direct.youtube_finish_auth("?code=" + st.query_params["code"])
         st.success(f"✅ YouTube conectado: {_canal.get('titulo')}. Volte para o Estúdio › Contas.")
