@@ -14,7 +14,9 @@ Nota baixa não encerra: o revisor tenta consertar e reavalia, até `auto_revisa
   mesma voz; a versão só fica se a nota subir (senão volta a anterior);
 - gancho/clareza/narração estranha → roteiro novo: o vídeo volta para a fila com as críticas (gasta uma
   narração; no máximo uma vez por vídeo, `auto_revisao_reescrever`);
-- conteúdo impróprio ou conserto que não ajudou → fica para revisão manual.
+- conteúdo impróprio ou conserto que não ajudou → fica para revisão manual;
+- tema que os clipes não ilustram (muitas cenas com clipe sem relação com a fala) → nem chega ao juiz:
+  fica para revisão manual com o motivo, porque trocar cena ou roteiro não cria o material que falta.
 Configuração em settings.json: `auto_revisao` (liga/desliga), `auto_revisao_nota`, ver settings.py.
 """
 
@@ -64,6 +66,21 @@ def _tela_preta(video: str, dur: float) -> float:
     return total / dur if dur else 0.0
 
 
+FORA_DO_TEMA_MAX = 0.4  # acima disto, a biblioteca de clipes não ilustra o tema
+
+
+def _cobertura_do_tema(item: dict) -> str | None:
+    """Se boa parte das cenas só tinha clipe sem relação com a fala (validado em producer.review_and_fix
+    com relevancia.py), o tema não é coberto pela biblioteca: trocar cena ou roteiro não resolve."""
+    equipe = (item.get("extra") or {}).get("equipe") or {}
+    resumo = equipe.get("trechos_resumo") or {}
+    cenas, fora = int(resumo.get("cenas") or 0), int(resumo.get("fora") or 0)
+    if cenas and fora / cenas > FORA_DO_TEMA_MAX:
+        return (f"o tema não é ilustrado pelos clipes: {fora} de {cenas} cenas só tinham clipe sem relação "
+                f"com a fala (a biblioteca provavelmente não tem o que o roteiro cita)")
+    return None
+
+
 def _checagens(item: dict) -> list[str]:
     """Problemas objetivos; lista vazia = passou."""
     problemas = []
@@ -74,6 +91,9 @@ def _checagens(item: dict) -> list[str]:
         problemas.append("título vazio ou com mais de 100 caracteres")
     if len((item.get("roteiro") or "").split()) < 25:
         problemas.append("roteiro curto demais")
+    cobertura = _cobertura_do_tema(item)
+    if cobertura:
+        problemas.append(cobertura)
     info = _ffprobe(video)
     if info["h"] <= info["w"]:
         problemas.append("não é vertical (só Shorts são avaliados)")
@@ -101,7 +121,9 @@ def _perguntar(item: dict, imgs: list[bytes]) -> dict | None:
         "narradora (garota de cabelo roxo) no canto; cenas reais do anime recortadas para vertical. Texto_cortado é só "
         "letra saindo da tela ou escondida.\n"
         "Dê notas de 0 a 10 (seja exigente; 8 = bom o bastante para publicar):\n"
-        "- imagem_combina_com_fala: as imagens combinam com o assunto do roteiro (personagem/anime certo)?\n"
+        "- imagem_combina_com_fala: as imagens combinam com o assunto do roteiro? Ser do anime certo não basta: se o "
+        "roteiro cita personagens, objetos ou golpes específicos e os quadros mostram só o protagonista genérico, "
+        "capas ou cenas sem relação com eles, dê 5 ou menos.\n"
         "- gancho: a primeira frase do roteiro prende a atenção e já entrega o assunto?\n"
         "- visual: os quadros são nítidos, bem enquadrados, com legenda legível e sem cortes estranhos?\n"
         "- clareza: o roteiro é claro, correto e com final que convida a comentar?\n"

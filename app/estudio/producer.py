@@ -6,6 +6,7 @@ item (baixada na hora se ainda não existir) e são sincronizadas com a
 narração pelo scene_matcher dentro do task.start.
 """
 
+import copy
 import json
 import math
 import os
@@ -17,9 +18,11 @@ from loguru import logger
 from moviepy import AudioFileClip
 
 from app.config import config
-from app.estudio import bordao, fecho, roteiro_local, trava_audio
+from app.estudio import bordao, fecho, relevancia, roteiro_local, trava_audio
 from app.models.schema import MaterialInfo, VideoAspect, VideoParams
-from app.services import anime_images, hook_card, llm, reviewer, scene_matcher, script_editor, slideshow, video
+from app.services import (
+    anime_images, hook_card, llm, quadro_escuro, reviewer, scene_matcher, script_editor, slideshow, video,
+)
 from app.services import state as sm
 from app.services import task as tm
 
@@ -192,7 +195,8 @@ def _correcao_ajudou(plan: dict, new_plan: dict, segundo: dict) -> bool:
 
     Só as cenas trocadas entram na conta: o revisor é ruidoso (a mesma imagem sai apontada numa
     rodada e não na seguinte), então cenas que ninguém mexeu e aparecem como novas, ou a nota geral
-    oscilando, não podem desfazer uma troca boa. Todas as trocadas já eram apontadas antes.
+    oscilando, não podem desfazer uma troca boa. As trocadas são as apontadas pelo revisor que o editor
+    mudou e as de trecho escuro corrigidas por medição (quadro_escuro).
     """
     trocadas = {k for k, (antiga, nova) in enumerate(zip(plan["cenas"], new_plan["cenas"])) if antiga != nova}
     ainda_ruins = {c.get("cena") for c in segundo.get("cenas_erradas") or []} & trocadas
@@ -214,17 +218,35 @@ def review_and_fix(task_id: str, params: VideoParams, video_path: str, ask=None)
         return {**equipe, "revisao": {"erro": str(exc)[:300]}}
     equipe["revisao_inicial"] = first
     wrong = first.get("cenas_erradas") or []
-    if not wrong:
+    # Trecho sem relação com a fala e trecho escuro são defeitos medidos, não opinião: corrige mesmo que
+    # o revisor não os aponte. (Trocar a imagem não adianta nessas cenas: o trecho tem prioridade.)
+    base = copy.deepcopy(plan)
+    try:
+        # Trecho sem relação com a fala/tema (o clipe é do anime, mas não do que se diz) sai primeiro:
+        # a cena volta à imagem do catálogo; depois, dos que ficaram, os escuros.
+        fora = relevancia.corrigir(base, params.video_subject)
+        escuros = quadro_escuro.corrigir(base)
+    except Exception as exc:
+        logger.warning(f"estudio: validação dos trechos falhou: {exc}")
+        base, fora, escuros = copy.deepcopy(plan), [], []
+    equipe["trechos_resumo"] = {"cenas": len(plan["cenas"]), "fora": len(fora)}
+    if fora:
+        equipe["trechos_fora_do_tema"] = fora
+    if escuros:
+        equipe["quadros_escuros"] = escuros
+    if not wrong and not escuros and not fora:
         equipe["revisao"] = first
         return equipe
 
-    new_plan = scene_matcher.replan(plan, reviewer.notes_for_editor(plan, first))
-    # Só as cenas apontadas podem mudar; o resto fica como o revisor aprovou.
-    flagged = {w["cena"] for w in wrong}
-    new_plan["cenas"] = [
-        novo if k in flagged else antigo
-        for k, (antigo, novo) in enumerate(zip(plan["cenas"], new_plan["cenas"]))
-    ]
+    new_plan = base
+    if wrong:
+        new_plan = scene_matcher.replan(base, reviewer.notes_for_editor(plan, first))
+        # Só as cenas apontadas podem mudar; o resto fica como está (já com os escuros corrigidos).
+        flagged = {w["cena"] for w in wrong}
+        new_plan["cenas"] = [
+            novo if k in flagged else antigo
+            for k, (antigo, novo) in enumerate(zip(base["cenas"], new_plan["cenas"]))
+        ]
     if new_plan["cenas"] == plan["cenas"]:
         equipe["revisao"] = first
         return equipe

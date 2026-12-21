@@ -122,7 +122,14 @@ Responda APENAS com JSON: {{"número da cena": número do clipe}}  (ou {{}})"""
             inicio = max(0.0, (episodes.duration(clip) - dur) / 2)  # o meio do clipe costuma ser a ação
         except Exception:
             inicio = 0.0
-        out = os.path.join(pasta, hashlib.md5(f"{clip}|{dur:.2f}".encode()).hexdigest()[:14] + ".mp4")
+        try:  # o meio, a menos que escureça: aí a janela clara mais perto dele
+            from app.services import quadro_escuro
+            clara = quadro_escuro.janela_clara(clip, dur)
+            if clara is not None:
+                inicio = clara
+        except Exception as exc:
+            logger.warning(f"trechos: brilho do clipe {os.path.basename(clip)} não medido: {exc}")
+        out = os.path.join(pasta, hashlib.md5(f"{clip}|{dur:.2f}|{inicio:.2f}".encode()).hexdigest()[:14] + ".mp4")
         try:
             if not os.path.isfile(out):
                 episodes.cut(clip, inicio, dur, out, SIZE)

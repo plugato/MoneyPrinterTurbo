@@ -1,6 +1,8 @@
 """Qwen4 local no Estúdio: cliente, lapidação do roteiro e laço de melhoria da auto-revisão (tudo offline)."""
 
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -9,7 +11,8 @@ from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
-from app.estudio import auto_revisao, db, llm_local, producer, roteiro_local
+from app.estudio import auto_revisao, db, llm_local, producer, relevancia, roteiro_local
+from app.services import quadro_escuro
 
 ROTEIRO = " ".join(f"palavra{i}" for i in range(60))
 NOVO = " ".join(f"nova{i}" for i in range(62))
@@ -247,6 +250,7 @@ class ReviewAndFixTest(unittest.TestCase):
                     patch.object(producer.scene_matcher, "replan", return_value=novo), \
                     patch.object(producer.reviewer, "review", side_effect=[_erradas(1, 2), depois]), \
                     patch.object(producer.reviewer, "notes_for_editor", return_value=""), \
+                    patch.object(producer.relevancia, "corrigir", return_value=[]), \
                     patch.object(producer, "rerender", side_effect=lambda *a: open(video, "w").write("v2")):
                 equipe = producer.review_and_fix("t", MagicMock(), video, ask=lambda *a: "")
             with open(video) as fh:
@@ -262,6 +266,253 @@ class ReviewAndFixTest(unittest.TestCase):
         equipe, conteudo = self._rodar(_erradas(1, 2, 3))
         self.assertEqual(conteudo, "v1")
         self.assertTrue(equipe["correcao_descartada"])
+
+
+def _clipe(caminho, *segmentos):
+    """Vídeo sintético: segmentos [("white"|"black", segundos)]. Brilho 255 ou 0."""
+    entradas, filtro = [], ""
+    for i, (cor, seg) in enumerate(segmentos):
+        entradas += ["-f", "lavfi", "-i", f"color=c={cor}:s=64x112:d={seg}:r=10"]
+        filtro += f"[{i}:v]"
+    filtro += f"concat=n={len(segmentos)}:v=1:a=0[v]"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", *entradas, "-filter_complex", filtro, "-map", "[v]",
+                    "-pix_fmt", "yuv420p", caminho], check=True)
+    return caminho
+
+
+@unittest.skipUnless(shutil.which("ffmpeg"), "precisa do ffmpeg")
+class QuadroEscuroTest(unittest.TestCase):
+    """Caso real (#114): o trecho da cena 16 escurecia no meio (brilho 123 → 12) e nada o consertava."""
+
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        self.addCleanup(self.d.cleanup)
+
+    def _p(self, nome):
+        return os.path.join(self.d.name, nome)
+
+    def test_mede_escuro_e_claro(self):
+        self.assertTrue(quadro_escuro.escuro(_clipe(self._p("a.mp4"), ("white", 2), ("black", 2))))
+        self.assertFalse(quadro_escuro.escuro(_clipe(self._p("b.mp4"), ("white", 4))))
+
+    def test_janela_clara_mantem_o_meio_quando_ele_ja_e_bom(self):
+        clipe = _clipe(self._p("c.mp4"), ("black", 2), ("white", 6), ("black", 2))
+        with patch("app.services.episodes.duration", return_value=10.0):
+            self.assertEqual(quadro_escuro.janela_clara(clipe, 2.0), 4.0)
+
+    def test_janela_clara_foge_do_escurecimento_do_meio(self):
+        clipe = _clipe(self._p("d.mp4"), ("white", 3), ("black", 3), ("white", 4))
+        with patch("app.services.episodes.duration", return_value=10.0):
+            inicio = quadro_escuro.janela_clara(clipe, 2.0)  # o meio (4-6 s) é preto
+        self.assertTrue(6.0 <= inicio <= 8.0, inicio)
+
+    def test_clipe_todo_escuro_nao_tem_janela(self):
+        clipe = _clipe(self._p("e.mp4"), ("black", 6))
+        with patch("app.services.episodes.duration", return_value=6.0):
+            self.assertIsNone(quadro_escuro.janela_clara(clipe, 2.0))
+
+    def _plano(self, trecho, clipe_nome):
+        cena = {"bloco": 0, "inicio": 0.0, "fim": 1.5, "imagem": 0, "trecho": trecho, "trecho_clipe": clipe_nome}
+        return {"anime": "x", "cenas": [cena], "catalogo": [{"nome": "i", "caminho": "/i.jpg"}]}
+
+    def test_corrigir_troca_por_outra_janela_do_mesmo_clipe(self):
+        origem = _clipe(self._p("origem.mp4"), ("white", 3), ("black", 3), ("white", 4))
+        ruim = _clipe(self._p("ruim.mp4"), ("white", 1), ("black", 1))
+        plano = self._plano(ruim, "origem.mp4")
+        with patch("app.services.trechos_short.clipes", return_value=[{"caminho": origem}]), \
+                patch("app.services.episodes.duration", return_value=10.0), \
+                patch("app.services.trechos_short.SIZE", (64, 112)):
+            feitas = quadro_escuro.corrigir(plano)
+        self.assertEqual(feitas, [{"cena": 0, "acao": "nova_janela"}])
+        novo = plano["cenas"][0]["trecho"]
+        self.assertNotEqual(novo, ruim)
+        self.assertFalse(quadro_escuro.escuro(novo))
+
+    def test_corrigir_sem_clipe_de_origem_volta_para_a_imagem(self):
+        ruim = _clipe(self._p("ruim.mp4"), ("white", 1), ("black", 1))
+        plano = self._plano(ruim, "sumiu.mp4")
+        with patch("app.services.trechos_short.clipes", return_value=[]):
+            feitas = quadro_escuro.corrigir(plano)
+        self.assertEqual(feitas, [{"cena": 0, "acao": "imagem"}])
+        self.assertNotIn("trecho", plano["cenas"][0])
+        self.assertNotIn("trecho_clipe", plano["cenas"][0])
+
+    def test_corrigir_deixa_trecho_claro_em_paz(self):
+        bom = _clipe(self._p("bom.mp4"), ("white", 2))
+        plano = self._plano(bom, "origem.mp4")
+        self.assertEqual(quadro_escuro.corrigir(plano), [])
+        self.assertEqual(plano["cenas"][0]["trecho"], bom)
+
+
+class ReviewAndFixEscuroTest(unittest.TestCase):
+    def test_trecho_escuro_e_corrigido_mesmo_sem_o_revisor_apontar(self):
+        plano = _plano([0, 0])
+        plano["cenas"][1]["trecho"] = "/escuro.mp4"
+
+        def corrigir(p):
+            p["cenas"][1]["trecho"] = "/claro.mp4"
+            return [{"cena": 1, "acao": "nova_janela"}]
+
+        with tempfile.TemporaryDirectory() as d:
+            video = os.path.join(d, "final-1.mp4")
+            with open(video, "w") as fh:
+                fh.write("v1")
+            with patch.object(producer.scene_matcher, "load_plan", return_value=plano), \
+                    patch.object(producer.scene_matcher, "save_plan"), \
+                    patch.object(producer.scene_matcher, "replan") as replan, \
+                    patch.object(producer.reviewer, "review", return_value={"cenas_erradas": []}), \
+                    patch.object(producer.quadro_escuro, "corrigir", side_effect=corrigir), \
+                    patch.object(producer.relevancia, "corrigir", return_value=[]), \
+                    patch.object(producer, "rerender", side_effect=lambda *a: open(video, "w").write("v2")) as rr:
+                equipe = producer.review_and_fix("t", MagicMock(), video, ask=lambda *a: "")
+            with open(video) as fh:
+                conteudo = fh.read()
+        replan.assert_not_called()  # o revisor não apontou nada: só o defeito medido muda
+        self.assertEqual(rr.call_args.args[2]["cenas"][1]["trecho"], "/claro.mp4")
+        self.assertEqual(conteudo, "v2")
+        self.assertEqual(equipe["correcoes"], 1)
+        self.assertEqual(equipe["quadros_escuros"], [{"cena": 1, "acao": "nova_janela"}])
+
+    def test_falha_na_medicao_nao_derruba_a_revisao(self):
+        plano = _plano([0, 0])
+        with tempfile.TemporaryDirectory() as d:
+            video = os.path.join(d, "final-1.mp4")
+            with open(video, "w") as fh:
+                fh.write("v1")
+            with patch.object(producer.scene_matcher, "load_plan", return_value=plano), \
+                    patch.object(producer.reviewer, "review", return_value={"cenas_erradas": []}), \
+                    patch.object(producer.quadro_escuro, "corrigir", side_effect=RuntimeError("ffmpeg")), \
+                    patch.object(producer.relevancia, "corrigir", return_value=[]), \
+                    patch.object(producer, "rerender") as rr:
+                equipe = producer.review_and_fix("t", MagicMock(), video, ask=lambda *a: "")
+        rr.assert_not_called()
+        self.assertNotIn("quadros_escuros", equipe)
+
+
+def _plano_trechos(falas):
+    cenas = [{"bloco": k, "inicio": float(k), "fim": k + 1.0, "imagem": 0, "fala": f, "trecho": f"/t{k}.mp4",
+              "trecho_clipe": f"c{k}.mp4"} for k, f in enumerate(falas)]
+    return {"anime": "Frieren", "cenas": cenas, "catalogo": [{"nome": "img", "caminho": "/i.jpg"}]}
+
+
+class RelevanciaTest(unittest.TestCase):
+    """Regressão (#67): ranking de demônios ilustrado com clipes genéricos de Frieren, sem relação com a fala."""
+
+    falas = ["Em quarto Draht", "Se inscreve aí", "e Aura se matou", "Ne você sabia"]
+
+    def _juiz(self, notas):
+        resp = llm_local.Resposta(__import__("json").dumps({"notas": notas}), "strata:q")
+        descs = {f"c{k}.mp4": f"descrição {k}" for k in range(len(self.falas))}
+        return (patch.object(relevancia.llm_local, "chat", return_value=resp),
+                patch.object(relevancia, "_descricoes", return_value=descs),
+                patch.object(relevancia.settings, "load", return_value={}))
+
+    def _rodar(self, notas):
+        plano = _plano_trechos(self.falas)
+        a, b, c = self._juiz(notas)
+        with a, b, c:
+            fora = relevancia.corrigir(plano, "Ranking de demônios")
+        return plano, fora
+
+    def test_fala_com_nome_e_clipe_generico_perde_o_trecho_e_a_generica_fica(self):
+        plano, fora = self._rodar({
+            "0": {"nota": 4, "cita_nome": True},    # "Draht" com uma elfa qualquer
+            "1": {"nota": 7, "cita_nome": False},   # "se inscreve aí": qualquer cena serve
+            "2": {"nota": 6, "cita_nome": True},    # cita Aura: 6 não basta
+            "3": {"nota": 6, "cita_nome": False}})  # genérica: 6 basta
+        self.assertEqual([f["cena"] for f in fora], [0, 2])
+        self.assertNotIn("trecho", plano["cenas"][0])
+        self.assertNotIn("trecho_clipe", plano["cenas"][2])
+        self.assertIn("trecho", plano["cenas"][1])
+        self.assertIn("trecho", plano["cenas"][3])
+
+    def test_juiz_fora_nao_muda_o_plano(self):
+        plano = _plano_trechos(self.falas)
+        a, b, c = self._juiz({})
+        with patch.object(relevancia.llm_local, "chat", side_effect=llm_local.Indisponivel("fora")), b, c:
+            self.assertEqual(relevancia.corrigir(plano, "t"), [])
+        self.assertTrue(all("trecho" in c for c in plano["cenas"]))
+
+    def test_resposta_incompleta_do_juiz_nao_vale(self):
+        plano, fora = self._rodar({"0": {"nota": 1, "cita_nome": True}})  # só 1 de 4 cenas
+        self.assertEqual(fora, [])
+        self.assertTrue(all("trecho" in c for c in plano["cenas"]))
+
+    def test_cena_sem_clipe_descrito_nao_e_julgada(self):
+        plano = _plano_trechos(self.falas)
+        plano["cenas"][0]["trecho_clipe"] = "sem_txt.mp4"
+        resp = llm_local.Resposta(__import__("json").dumps({"notas": {
+            str(k): {"nota": 9, "cita_nome": False} for k in (1, 2, 3)}}), "q")
+        with patch.object(relevancia.llm_local, "chat", return_value=resp) as chat, \
+                patch.object(relevancia, "_descricoes", return_value={f"c{k}.mp4": "d" for k in (1, 2, 3)}), \
+                patch.object(relevancia.settings, "load", return_value={}):
+            self.assertEqual(relevancia.corrigir(plano, "t"), [])
+        self.assertNotIn("Em quarto Draht", chat.call_args.args[0])
+
+    def test_desligado_nao_chama_o_juiz(self):
+        with patch.object(relevancia.settings, "load", return_value={"validar_relevancia": False}), \
+                patch.object(relevancia.llm_local, "chat") as chat:
+            self.assertEqual(relevancia.corrigir(_plano_trechos(self.falas), "t"), [])
+        chat.assert_not_called()
+
+
+class ReviewAndFixRelevanciaTest(unittest.TestCase):
+    def test_trecho_fora_do_tema_e_removido_mesmo_sem_o_revisor_apontar(self):
+        plano = _plano_trechos(["Em quarto Draht", "Se inscreve aí"])
+
+        def corrigir(p, tema):
+            del p["cenas"][0]["trecho"]
+            return [{"cena": 0, "nota": 4, "cita_nome": True}]
+
+        with tempfile.TemporaryDirectory() as d:
+            video = os.path.join(d, "final-1.mp4")
+            with open(video, "w") as fh:
+                fh.write("v1")
+            params = MagicMock(video_subject="Ranking de demônios")
+            with patch.object(producer.scene_matcher, "load_plan", return_value=plano), \
+                    patch.object(producer.scene_matcher, "save_plan"), \
+                    patch.object(producer.scene_matcher, "replan") as replan, \
+                    patch.object(producer.reviewer, "review", return_value={"cenas_erradas": []}), \
+                    patch.object(producer.relevancia, "corrigir", side_effect=corrigir) as rel, \
+                    patch.object(producer.quadro_escuro, "corrigir", return_value=[]), \
+                    patch.object(producer, "rerender", side_effect=lambda *a: open(video, "w").write("v2")) as rr:
+                equipe = producer.review_and_fix("t", params, video, ask=lambda *a: "")
+            with open(video) as fh:
+                conteudo = fh.read()
+        self.assertEqual(rel.call_args.args[1], "Ranking de demônios")  # o tema vai para o juiz
+        replan.assert_not_called()
+        self.assertNotIn("trecho", rr.call_args.args[2]["cenas"][0])
+        self.assertIn("trecho", rr.call_args.args[2]["cenas"][1])
+        self.assertEqual(conteudo, "v2")
+        self.assertEqual(equipe["trechos_fora_do_tema"][0]["cena"], 0)
+        self.assertEqual(equipe["correcoes"], 1)
+
+
+class CoberturaDoTemaTest(unittest.TestCase):
+    def _item(self, cenas, fora):
+        return {"extra": {"equipe": {"trechos_resumo": {"cenas": cenas, "fora": fora}}}}
+
+    def test_tema_que_os_clipes_nao_ilustram_nao_e_aprovado_sozinho(self):
+        # #67: 18 de 40 cenas sem relação com a fala
+        self.assertIn("18 de 40", auto_revisao._cobertura_do_tema(self._item(40, 18)))
+
+    def test_poucas_cenas_fora_passam(self):
+        self.assertIsNone(auto_revisao._cobertura_do_tema(self._item(40, 10)))
+
+    def test_video_antigo_sem_a_validacao_passa(self):
+        self.assertIsNone(auto_revisao._cobertura_do_tema({"extra": {"equipe": {}}}))
+        self.assertIsNone(auto_revisao._cobertura_do_tema({}))
+
+    def test_vira_problema_objetivo_e_barra_antes_do_juiz(self):
+        item = {"id": 1, "video_path": "/nao/existe.mp4", "titulo": "t", "roteiro": ROTEIRO, **self._item(40, 18)}
+        with tempfile.NamedTemporaryFile(suffix=".mp4") as video:
+            item["video_path"] = video.name
+            with patch.object(auto_revisao, "_ffprobe", return_value={"w": 1080, "h": 1920, "dur": 40}), \
+                    patch.object(auto_revisao.trava_audio, "problema", return_value=None), \
+                    patch.object(auto_revisao, "_tela_preta", return_value=0.0):
+                problemas = auto_revisao._checagens(item)
+        self.assertEqual(len(problemas), 1)
+        self.assertIn("não é ilustrado", problemas[0])
 
 
 class JuizTest(unittest.TestCase):
