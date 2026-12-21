@@ -26,6 +26,13 @@ DEFAULTS = {
     "longo_dia": 5,
     "longo_hora": "15:00",
     "ultima_execucao_longo": "",
+    # LLM local (Qwen4 no Strata): juiz da auto-revisão e ajuda na criação do roteiro
+    "llm_local_url": "",  # vazio = tenta 172.20.0.1:8082 (ponte do Docker) e 127.0.0.1:8082
+    "llm_local_modelo": "",  # vazio = o modelo que o Strata tiver carregado
+    "llm_local_ollama": True,  # se o Strata estiver fora, cai para o Ollama (qwen3.5:4b)
+    "llm_local_criacao": True,  # o Qwen4 lapida o roteiro antes da narração
+    "auto_revisao_tentativas": 2,  # rodadas de conserto até desistir e deixar para revisão manual
+    "auto_revisao_reescrever": True,  # pode pedir roteiro novo (gasta 1 narração; no máx. 1 por vídeo)
 }
 
 

@@ -17,7 +17,7 @@ from loguru import logger
 from moviepy import AudioFileClip
 
 from app.config import config
-from app.estudio import bordao, fecho, trava_audio
+from app.estudio import bordao, fecho, roteiro_local, trava_audio
 from app.models.schema import MaterialInfo, VideoAspect, VideoParams
 from app.services import anime_images, hook_card, llm, reviewer, scene_matcher, script_editor, slideshow, video
 from app.services import state as sm
@@ -187,15 +187,16 @@ def rerender(task_dir: str, params: VideoParams, plan: dict) -> str:
     return final
 
 
-def review_and_fix(task_id: str, params: VideoParams, video_path: str) -> dict:
-    """Revisor olha o vídeo; se houver cenas erradas, editor corrige e remonta."""
+def review_and_fix(task_id: str, params: VideoParams, video_path: str, ask=None) -> dict:
+    """Revisor olha o vídeo; se houver cenas erradas, editor corrige e remonta.
+    `ask` troca o revisor visual (padrão: Claude); ver reviewer.review."""
     task_dir = os.path.dirname(video_path)
     plan = scene_matcher.load_plan(task_dir)
     if not plan:
         return {}
     equipe = {"pesquisa": plan.get("pesquisa") or {}}
     try:
-        first = reviewer.review(video_path, plan)
+        first = reviewer.review(video_path, plan, ask)
     except Exception as exc:
         logger.warning(f"estudio: revisor falhou: {exc}")
         return {**equipe, "revisao": {"erro": str(exc)[:300]}}
@@ -219,7 +220,7 @@ def review_and_fix(task_id: str, params: VideoParams, video_path: str) -> dict:
     shutil.copyfile(video_path, backup)
     try:
         rerender(task_dir, params, new_plan)
-        second = reviewer.review(video_path, new_plan)
+        second = reviewer.review(video_path, new_plan, ask)
         worse = (second.get("nota_visual") or 0) < (first.get("nota_visual") or 0) or len(
             second.get("cenas_erradas") or []
         ) > len(wrong)
@@ -271,6 +272,10 @@ def produce(item: dict) -> dict:
     """Gera o vídeo do item. Retorna campos para gravar no banco."""
     task_id = f"estudio-{item['id']}-{uuid.uuid4().hex[:6]}"
     params = build_params(item)
+    # Reescrita pedida pela auto-revisão: o roteirista e o Qwen4 recebem o que o revisor criticou.
+    notas = str((item.get("extra") or {}).get("notas_revisor") or "").strip()
+    if notas:
+        params.video_script_prompt = f"{params.video_script_prompt} Correções pedidas pelo revisor: {notas}".strip()
     # Roteirista escreve, revisor de roteiro corrige; só então vem a narração.
     rascunho = llm.generate_script(
         video_subject=params.video_subject,
@@ -282,6 +287,7 @@ def produce(item: dict) -> dict:
     if not rascunho:
         raise RuntimeError("o roteirista não conseguiu escrever o roteiro")
     roteiro, revisao_roteiro = script_editor.review_script(rascunho, item["tema"], item.get("anime", ""))
+    roteiro, revisao_local = roteiro_local.melhorar(roteiro, item["tema"], item.get("anime", ""), notas)
     roteiro = fecho.aplicar(bordao.aplicar(roteiro), str(item["id"]))
     params.video_script = roteiro
     result = tm.start(task_id, params)
@@ -305,6 +311,7 @@ def produce(item: dict) -> dict:
     equipe = review_and_fix(task_id, params, video_path)
     equipe["avatar"] = _com_shion(video_path)
     equipe["roteiro"] = {**revisao_roteiro, "rascunho": rascunho}
+    equipe["roteiro_local"] = revisao_local
     meta = generate_metadata(item, script)
     return {
         "task_id": task_id,

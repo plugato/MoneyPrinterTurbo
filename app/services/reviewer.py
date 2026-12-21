@@ -93,12 +93,15 @@ Responda APENAS com JSON:
   "comentario": "2-3 frases para o dono do canal"}}"""
 
 
-def review(video: str, plan: dict) -> dict:
-    if not claude_vision.available():
-        return {"pulado": "revisor visual precisa do provider claude_code"}
+def review(video: str, plan: dict, ask=None) -> dict:
+    """`ask(prompt, caminhos_das_folhas) -> texto` troca o revisor visual (padrão: Claude)."""
+    if ask is None:
+        if not claude_vision.available():
+            return {"pulado": "revisor visual precisa do provider claude_code"}
+        ask = claude_vision.ask
     with tempfile.TemporaryDirectory(prefix="revisao-") as work:
         sheets = contact_sheets(video, plan["cenas"], work)
-        text = claude_vision.ask(_prompt(plan), sheets)
+        text = ask(_prompt(plan), sheets)
     match = re.search(r"\{.*\}", llm._strip_code_fence(text), re.S)
     if not match:
         raise ValueError(f"revisor sem JSON: {text[:200]}")

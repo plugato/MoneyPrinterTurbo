@@ -66,6 +66,15 @@ services:
     network_mode: host
     command: [ "TCP-LISTEN:8188,bind=${OLLAMA_BRIDGE_BIND:-172.20.0.1},fork,reuseaddr", "TCP:127.0.0.1:8188" ]
     restart: unless-stopped
+  # Ponte para o Strata (Qwen4 local com visão, API OpenAI na porta 8082): juiz da
+  # auto-revisão e ajuda na criação do roteiro (app/estudio/llm_local.py). Mesmo padrão
+  # das outras pontes: escuta só no gateway do Docker, nunca em 0.0.0.0.
+  strata-bridge:
+    image: alpine/socat:1.8.0.3
+    container_name: "moneyprinterturbo-strata-bridge"
+    network_mode: host
+    command: [ "TCP-LISTEN:8082,bind=${OLLAMA_BRIDGE_BIND:-172.20.0.1},fork,reuseaddr", "TCP:127.0.0.1:8082" ]
+    restart: unless-stopped
   # Publica a WebUI em video.ancalagon.com.br pelo túnel Cloudflare "pop-os"
   # (protegido pelo Access), sem passar pelo Raspberry. O token fica em .env
   # (TUNNEL_TOKEN=..., fora do git) e também no cofre MySecrets.

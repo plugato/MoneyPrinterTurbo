@@ -1,0 +1,232 @@
+"""Qwen4 local no Estúdio: cliente, lapidação do roteiro e laço de melhoria da auto-revisão (tudo offline)."""
+
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+sys.path.insert(0, str(Path(__file__).parent.parent.parent))
+
+from app.estudio import auto_revisao, db, llm_local, roteiro_local
+
+ROTEIRO = " ".join(f"palavra{i}" for i in range(60))
+NOVO = " ".join(f"nova{i}" for i in range(62))
+
+
+def _res(nota=6.0, notas=None, defeitos=(), avaliado=True, minimo=8.0):
+    notas = notas or {c: nota for c in auto_revisao.CRITERIOS}
+    return {"aprovado": nota >= minimo and not defeitos, "nota": nota, "motivo": "ok", "notas": notas,
+            "defeitos": list(defeitos), "problemas": [], "avaliado": avaliado, "minimo": minimo}
+
+
+class ClienteTest(unittest.TestCase):
+    def setUp(self):
+        llm_local._modelos.clear()
+        p = patch.object(llm_local.settings, "load", return_value={"llm_local_ollama": True})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_strata_ok_manda_imagem_e_desliga_pensamento(self):
+        chamadas = []
+
+        def http(url, body=None, timeout=10):
+            chamadas.append((url, body))
+            if url.endswith("/models"):
+                return {"data": [{"id": "qwen4"}]}
+            return {"choices": [{"message": {"content": "```json\n{\"a\": 1}\n```"}}]}
+
+        with patch.object(llm_local, "_http", http):
+            r = llm_local.chat("oi", [b"\xff\xd8img"], pensar=False)
+        self.assertEqual(r.modelo, "strata:qwen4")
+        body = chamadas[-1][1]
+        self.assertEqual(body["chat_template_kwargs"], {"enable_thinking": False})
+        self.assertEqual(body["messages"][0]["content"][1]["type"], "image_url")
+        self.assertEqual(llm_local.extrair_json(r.texto), {"a": 1})
+
+    def test_strata_fora_cai_para_ollama(self):
+        def http(url, body=None, timeout=10):
+            if "8082" in url:
+                raise OSError("recusou")
+            return {"message": {"content": "{}"}}
+
+        with patch.object(llm_local, "_http", http), \
+                patch("app.services.clipes_descritor._ollama_url", return_value="http://ollama"):
+            self.assertEqual(llm_local.chat("oi").modelo, "ollama:qwen3.5:4b")
+
+    def test_sem_nada_levanta_indisponivel(self):
+        with patch.object(llm_local, "_http", side_effect=OSError("fora")), \
+                patch("app.services.clipes_descritor._ollama_url", return_value="http://ollama"):
+            with self.assertRaises(llm_local.Indisponivel):
+                llm_local.chat("oi")
+
+    def test_resposta_vazia_nao_conta_como_resposta(self):
+        def http(url, body=None, timeout=10):
+            if url.endswith("/models"):
+                return {"data": [{"id": "q"}]}
+            return {"choices": [{"message": {"content": ""}, "finish_reason": "length"}]}
+
+        with patch.object(llm_local, "_http", http), patch.object(
+                llm_local.settings, "load", return_value={"llm_local_ollama": False}):
+            with self.assertRaises(llm_local.Indisponivel):
+                llm_local.chat("oi")
+
+    def test_extrair_json_invalido(self):
+        self.assertIsNone(llm_local.extrair_json("sem json"))
+        self.assertIsNone(llm_local.extrair_json("{quebrado"))
+
+
+class RoteiroLocalTest(unittest.TestCase):
+    def _chat(self, novo_ganha, escrita=NOVO):
+        def chat(prompt, *a, **k):
+            if "juiz de roteiros" in prompt:
+                # o roteiro novo é o que contém "nova0"
+                a_e_novo = prompt.index("nova0") < prompt.index("ROTEIRO B")
+                boa, ruim = {"gancho": 9, "clareza": 9}, {"gancho": 5, "clareza": 5}
+                if not novo_ganha:
+                    boa, ruim = ruim, boa
+                texto = {"A": boa if a_e_novo else ruim, "B": ruim if a_e_novo else boa}
+                return llm_local.Resposta(__import__("json").dumps(texto), "strata:q")
+            return llm_local.Resposta(__import__("json").dumps({"roteiro": escrita, "mudancas": ["x"]}), "strata:q")
+        return chat
+
+    def test_versao_nova_entra_quando_ganha_nos_dois_lados_da_ordem(self):
+        for _ in range(10):  # a ordem A/B é sorteada
+            with patch.object(roteiro_local.llm_local, "chat", self._chat(True)):
+                final, rel = roteiro_local.melhorar(ROTEIRO, "t", "a")
+            self.assertEqual(final, NOVO)
+            self.assertTrue(rel["usado"])
+
+    def test_original_fica_quando_a_nova_nao_ganha(self):
+        for _ in range(10):
+            with patch.object(roteiro_local.llm_local, "chat", self._chat(False)):
+                final, rel = roteiro_local.melhorar(ROTEIRO, "t", "a")
+            self.assertEqual(final, ROTEIRO)
+            self.assertFalse(rel["usado"])
+
+    def test_roteiro_novo_fora_do_tamanho_e_descartado(self):
+        with patch.object(roteiro_local.llm_local, "chat", self._chat(True, escrita="curto demais")):
+            final, rel = roteiro_local.melhorar(ROTEIRO, "t", "a")
+        self.assertEqual(final, ROTEIRO)
+        self.assertIn("erro", rel)
+
+    def test_strata_fora_mantem_original(self):
+        with patch.object(roteiro_local.llm_local, "chat", side_effect=llm_local.Indisponivel("fora")):
+            final, rel = roteiro_local.melhorar(ROTEIRO, "t", "a")
+        self.assertEqual(final, ROTEIRO)
+        self.assertIn("erro", rel)
+
+    def test_desligado_nao_chama_llm(self):
+        with patch.object(roteiro_local.settings, "load", return_value={"llm_local_criacao": False}), \
+                patch.object(roteiro_local.llm_local, "chat") as chat:
+            final, _ = roteiro_local.melhorar(ROTEIRO, "t", "a")
+        chat.assert_not_called()
+        self.assertEqual(final, ROTEIRO)
+
+
+class LacoDeMelhoriaTest(unittest.TestCase):
+    def setUp(self):
+        self.item = {"id": 7, "task_id": "estudio-7-x", "video_path": "/v/final-1.mp4", "extra": {}}
+        cfg = {"auto_revisao_tentativas": 2, "auto_revisao_reescrever": True}
+        for alvo, novo in [(auto_revisao.settings, patch.object(auto_revisao.settings, "load", return_value=cfg)),
+                           (auto_revisao.db, patch.object(auto_revisao.db, "update"))]:
+            m = novo.start()
+            self.addCleanup(novo.stop)
+            if alvo is auto_revisao.db:
+                self.update = m
+
+    def _notas(self, **ruins):
+        return {c: ruins.get(c, 9.0) for c in auto_revisao.CRITERIOS}
+
+    def test_nota_boa_aprova_sem_consertar(self):
+        with patch.object(auto_revisao, "avaliar", return_value=_res(9)), \
+                patch.object(auto_revisao, "_trocar_cenas") as trocar:
+            self.assertTrue(auto_revisao.revisar(self.item))
+        trocar.assert_not_called()
+        self.assertEqual(self.update.call_args.kwargs["status"], db.STATUS_APROVADO)
+
+    def test_imagem_ruim_troca_cenas_e_aprova_se_a_nota_sobe(self):
+        ruim = _res(6.5, self._notas(imagem_combina_com_fala=2.0))
+        desfazer = MagicMock()
+        with patch.object(auto_revisao, "avaliar", side_effect=[ruim, _res(8.5)]), \
+                patch.object(auto_revisao, "_trocar_cenas", return_value=(True, desfazer)):
+            self.assertTrue(auto_revisao.revisar(self.item))
+        desfazer.assert_not_called()
+        rodada = self.update.call_args.kwargs["extra"]["auto_revisao"]["rodadas"][0]
+        self.assertEqual((rodada["acao"], rodada["mantida"]), ("cenas", True))
+
+    def test_conserto_que_piora_e_desfeito(self):
+        ruim = _res(6.5, self._notas(visual=2.0))
+        desfazer = MagicMock()
+        with patch.object(auto_revisao, "avaliar", side_effect=[ruim, _res(5.0, self._notas(visual=1.0))]), \
+                patch.object(auto_revisao, "_trocar_cenas", return_value=(True, desfazer)), \
+                patch.object(auto_revisao, "_pedir_roteiro_novo") as pedir:
+            pedir.side_effect = lambda *a: None
+            self.assertFalse(auto_revisao.revisar(self.item))
+        desfazer.assert_called_once()
+
+    def test_gancho_fraco_volta_a_fila_com_as_criticas(self):
+        ruim = _res(6.0, self._notas(gancho=2.0))
+        with patch.object(auto_revisao, "avaliar", return_value=ruim), \
+                patch.object(auto_revisao, "_trocar_cenas") as trocar:
+            self.assertFalse(auto_revisao.revisar(self.item))
+        trocar.assert_not_called()
+        kw = self.update.call_args.kwargs
+        self.assertEqual(kw["status"], db.STATUS_FILA)
+        self.assertIn("gancho", kw["extra"]["notas_revisor"])
+        self.assertEqual(kw["extra"]["reescritas"], 1)
+        self.assertNotIn("auto_revisao", kw["extra"])  # senão a varredura nunca reavaliaria
+
+    def test_so_reescreve_uma_vez(self):
+        self.item["extra"] = {"reescritas": 1}
+        with patch.object(auto_revisao, "avaliar", return_value=_res(6.0, self._notas(gancho=2.0))), \
+                patch.object(auto_revisao, "_trocar_cenas", return_value=(False, None)):
+            self.assertFalse(auto_revisao.revisar(self.item))
+        self.assertNotEqual(self.update.call_args.kwargs.get("status"), db.STATUS_FILA)
+
+    def test_conteudo_improprio_nao_tenta_consertar(self):
+        with patch.object(auto_revisao, "avaliar", return_value=_res(6.0, defeitos=["conteudo_improprio"])), \
+                patch.object(auto_revisao, "_trocar_cenas") as trocar:
+            self.assertFalse(auto_revisao.revisar(self.item))
+        trocar.assert_not_called()
+
+    def test_llm_fora_nao_aprova_nem_conserta(self):
+        with patch.object(auto_revisao, "avaliar", return_value=_res(0, avaliado=False)), \
+                patch.object(auto_revisao, "_trocar_cenas") as trocar:
+            self.assertFalse(auto_revisao.revisar(self.item))
+        trocar.assert_not_called()
+        self.assertNotIn("status", self.update.call_args.kwargs)
+
+    def test_zero_rodadas_so_avalia(self):
+        with patch.object(auto_revisao.settings, "load", return_value={"auto_revisao_tentativas": 0}), \
+                patch.object(auto_revisao, "avaliar", return_value=_res(6.0, self._notas(gancho=2.0))):
+            self.assertFalse(auto_revisao.revisar(self.item))
+        self.assertNotEqual(self.update.call_args.kwargs.get("status"), db.STATUS_FILA)
+
+
+class JuizTest(unittest.TestCase):
+    def test_avaliar_usa_o_llm_local_e_registra_o_juiz(self):
+        item = {"id": 1, "video_path": "/v.mp4", "titulo": "t", "roteiro": ROTEIRO, "anime": "x"}
+        resp = llm_local.Resposta(
+            '```json\n{"imagem_combina_com_fala":9,"gancho":8,"visual":9,"clareza":8,"defeitos":[],"motivo":"bom"}```',
+            "strata:qwen4")
+        with patch.object(auto_revisao, "_checagens", return_value=[]), \
+                patch.object(auto_revisao, "_quadros", return_value=[b"img"]), \
+                patch.object(auto_revisao.settings, "load", return_value={}), \
+                patch.object(auto_revisao.llm_local, "chat", return_value=resp):
+            res = auto_revisao.avaliar(item)
+        self.assertTrue(res["aprovado"])
+        self.assertEqual(res["juiz"], "strata:qwen4")
+
+    def test_sem_llm_nao_aprova(self):
+        item = {"id": 1, "video_path": "/v.mp4", "titulo": "t", "roteiro": ROTEIRO}
+        with patch.object(auto_revisao, "_checagens", return_value=[]), \
+                patch.object(auto_revisao, "_quadros", return_value=[b"img"]), \
+                patch.object(auto_revisao.settings, "load", return_value={}), \
+                patch.object(auto_revisao.llm_local, "chat", side_effect=llm_local.Indisponivel("fora")):
+            res = auto_revisao.avaliar(item)
+        self.assertFalse(res["aprovado"])
+        self.assertFalse(res["avaliado"])
+
+
+if __name__ == "__main__":
+    unittest.main()
