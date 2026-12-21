@@ -34,20 +34,6 @@ services:
       # Token da assinatura Claude (`claude setup-token`), fica no .env fora do git.
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
     restart: always
-  # Estúdio: produz os vídeos da fila (app/estudio/worker.py), um por vez.
-  estudio-worker:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      args:
-        INSTALL_CLAUDE_CLI: "1"
-    image: moneyprinterturbo-api
-    container_name: "moneyprinterturbo-estudio-worker"
-    command: [ "python3", "-m", "app.estudio.worker" ]
-    volumes: *common-volumes
-    environment:
-      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
-    restart: always
   # Ponte para o Ollama do PC (modelo local de reserva). O Ollama escuta só em
   # 127.0.0.1; esta ponte escuta apenas no gateway da rede do compose
   # (172.20.0.1), então os contêineres alcançam o Ollama sem expor a porta
