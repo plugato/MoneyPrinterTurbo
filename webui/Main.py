@@ -97,24 +97,6 @@ st.set_page_config(
     },
 )
 
-# Retorno do login do Google (aba Contas do Estúdio): o Google redireciona
-# para http://localhost:8501/?code=...&state=estudio-youtube.
-# O Estúdio é opcional (pacote separado); sem ele este bloco não faz nada.
-try:
-    from app.estudio import direct as _estudio_direct
-except ImportError:
-    _estudio_direct = None
-if _estudio_direct and st.query_params.get("state") == "estudio-youtube" and st.query_params.get("code"):
-    try:
-        _canal = _estudio_direct.youtube_finish_auth("?code=" + st.query_params["code"])
-        st.success(f"✅ YouTube conectado: {_canal.get('titulo')}. Volte para o Estúdio › Contas.")
-    except Exception as _exc:
-        st.error(f"Não deu para conectar o YouTube: {_exc}")
-    st.query_params.clear()
-    st.page_link("pages/1_🎬_Estudio.py", label="Ir para o Estúdio", icon="🎬")
-    st.stop()
-
-
 # Streamlit 1.59 会在页面右上角默认展示 Deploy、skills nudge 等平台入口。
 # MoneyPrinterTurbo 是面向终端用户的本地工具，这些入口会造成顶部大块空白，
 # 也会让新用户误以为需要安装额外组件。这里统一隐藏 Streamlit 平台工具栏，
