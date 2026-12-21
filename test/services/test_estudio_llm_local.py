@@ -1,13 +1,15 @@
 """Qwen4 local no Estúdio: cliente, lapidação do roteiro e laço de melhoria da auto-revisão (tudo offline)."""
 
+import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
-from app.estudio import auto_revisao, db, llm_local, roteiro_local
+from app.estudio import auto_revisao, db, llm_local, producer, roteiro_local
 
 ROTEIRO = " ".join(f"palavra{i}" for i in range(60))
 NOVO = " ".join(f"nova{i}" for i in range(62))
@@ -201,6 +203,65 @@ class LacoDeMelhoriaTest(unittest.TestCase):
                 patch.object(auto_revisao, "avaliar", return_value=_res(6.0, self._notas(gancho=2.0))):
             self.assertFalse(auto_revisao.revisar(self.item))
         self.assertNotEqual(self.update.call_args.kwargs.get("status"), db.STATUS_FILA)
+
+
+def _plano(imagens):
+    return {"cenas": [{"bloco": k, "imagem": i} for k, i in enumerate(imagens)], "catalogo": [{"nome": f"i{n}"} for n in range(9)]}
+
+
+def _erradas(*cenas):
+    return {"cenas_erradas": [{"cena": c} for c in cenas], "nota_visual": 6}
+
+
+class CorrecaoAjudouTest(unittest.TestCase):
+    """Regressão (#114): o juiz oscila entre rodadas, e isso não pode desfazer uma troca boa."""
+
+    antes = _plano([0, 0, 0, 0])
+    depois = _plano([0, 1, 2, 0])  # trocou as cenas 1 e 2
+
+    def test_cena_trocada_que_saiu_da_lista_vale_mesmo_com_cenas_novas_apontadas(self):
+        # a 2 melhorou; a 0 e a 3 (que ninguém mexeu) apareceram só por ruído
+        self.assertTrue(producer._correcao_ajudou(self.antes, self.depois, _erradas(0, 1, 3)))
+
+    def test_nada_melhorou_desfaz(self):
+        self.assertFalse(producer._correcao_ajudou(self.antes, self.depois, _erradas(1, 2)))
+
+    def test_nota_geral_baixa_nao_desfaz_sozinha(self):
+        relatorio = {**_erradas(1), "nota_visual": 3}
+        self.assertTrue(producer._correcao_ajudou(self.antes, self.depois, relatorio))
+
+    def test_sem_cenas_apontadas_depois_vale(self):
+        self.assertTrue(producer._correcao_ajudou(self.antes, self.depois, {"cenas_erradas": []}))
+
+
+class ReviewAndFixTest(unittest.TestCase):
+    def _rodar(self, depois):
+        plano = _plano([0, 0, 0, 0])
+        novo = _plano([0, 1, 2, 0])
+        with tempfile.TemporaryDirectory() as d:
+            video = os.path.join(d, "final-1.mp4")
+            with open(video, "w") as fh:
+                fh.write("v1")
+            with patch.object(producer.scene_matcher, "load_plan", return_value=plano), \
+                    patch.object(producer.scene_matcher, "save_plan"), \
+                    patch.object(producer.scene_matcher, "replan", return_value=novo), \
+                    patch.object(producer.reviewer, "review", side_effect=[_erradas(1, 2), depois]), \
+                    patch.object(producer.reviewer, "notes_for_editor", return_value=""), \
+                    patch.object(producer, "rerender", side_effect=lambda *a: open(video, "w").write("v2")):
+                equipe = producer.review_and_fix("t", MagicMock(), video, ask=lambda *a: "")
+            with open(video) as fh:
+                return equipe, fh.read()
+
+    def test_troca_boa_fica_apesar_do_ruido_do_juiz(self):
+        equipe, conteudo = self._rodar(_erradas(1, 0, 3))
+        self.assertEqual(conteudo, "v2")
+        self.assertEqual(equipe["correcoes"], 2)
+        self.assertNotIn("correcao_descartada", equipe)
+
+    def test_troca_que_nao_consertou_nada_volta_ao_video_anterior(self):
+        equipe, conteudo = self._rodar(_erradas(1, 2, 3))
+        self.assertEqual(conteudo, "v1")
+        self.assertTrue(equipe["correcao_descartada"])
 
 
 class JuizTest(unittest.TestCase):

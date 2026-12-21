@@ -187,6 +187,18 @@ def rerender(task_dir: str, params: VideoParams, plan: dict) -> str:
     return final
 
 
+def _correcao_ajudou(plan: dict, new_plan: dict, segundo: dict) -> bool:
+    """A correção vale se pelo menos uma cena trocada deixou de ser apontada pelo revisor.
+
+    Só as cenas trocadas entram na conta: o revisor é ruidoso (a mesma imagem sai apontada numa
+    rodada e não na seguinte), então cenas que ninguém mexeu e aparecem como novas, ou a nota geral
+    oscilando, não podem desfazer uma troca boa. Todas as trocadas já eram apontadas antes.
+    """
+    trocadas = {k for k, (antiga, nova) in enumerate(zip(plan["cenas"], new_plan["cenas"])) if antiga != nova}
+    ainda_ruins = {c.get("cena") for c in segundo.get("cenas_erradas") or []} & trocadas
+    return len(ainda_ruins) < len(trocadas)
+
+
 def review_and_fix(task_id: str, params: VideoParams, video_path: str, ask=None) -> dict:
     """Revisor olha o vídeo; se houver cenas erradas, editor corrige e remonta.
     `ask` troca o revisor visual (padrão: Claude); ver reviewer.review."""
@@ -221,10 +233,7 @@ def review_and_fix(task_id: str, params: VideoParams, video_path: str, ask=None)
     try:
         rerender(task_dir, params, new_plan)
         second = reviewer.review(video_path, new_plan, ask)
-        worse = (second.get("nota_visual") or 0) < (first.get("nota_visual") or 0) or len(
-            second.get("cenas_erradas") or []
-        ) > len(wrong)
-        if worse:
+        if not _correcao_ajudou(plan, new_plan, second):
             logger.info("estudio: correção não melhorou; voltando para a primeira versão")
             os.replace(backup, video_path)
             scene_matcher.save_plan(task_dir, plan)
