@@ -11,7 +11,7 @@ from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
-from app.estudio import auto_revisao, db, llm_local, producer, relevancia, roteiro_local
+from app.estudio import auto_revisao, autopilot, db, llm_local, producer, relevancia, roteiro_local, worker
 from app.services import quadro_escuro
 
 ROTEIRO = " ".join(f"palavra{i}" for i in range(60))
@@ -513,6 +513,136 @@ class CoberturaDoTemaTest(unittest.TestCase):
                 problemas = auto_revisao._checagens(item)
         self.assertEqual(len(problemas), 1)
         self.assertIn("não é ilustrado", problemas[0])
+
+
+COBERTURA = {"total": 653, "episodios": "T1 ep 1 (303 clipes), T1 ep 2 (350 clipes)", "nomes": "Frieren, Fern",
+             "amostra": ["(T1 ep 1) Frieren observa"]}
+
+
+def _veredito_llm(exigidos):
+    texto = __import__("json").dumps({"exigidos": [{"nome": n, "nos_clipes": ok} for n, ok in exigidos],
+                                      "motivo": "m"})
+    return llm_local.Resposta(texto, "strata:q")
+
+
+class TemaIlustravelTest(unittest.TestCase):
+    """Regressão (#67): ranking de Draht, Linie, Qual e Aura com clipes só dos episódios 1 e 2."""
+
+    def _rodar(self, exigidos, cobertura=COBERTURA, config=None):
+        with patch.object(relevancia.settings, "load", return_value=config or {}), \
+                patch.object(relevancia, "_cobertura", return_value=cobertura), \
+                patch.object(relevancia.llm_local, "chat", return_value=_veredito_llm(exigidos)) as chat:
+            return relevancia.tema_ilustravel("Frieren", "Ranking: Draht, Linie, Qual e Aura", "g"), chat
+
+    def test_tema_com_a_maioria_fora_dos_episodios_e_barrado(self):
+        r, chat = self._rodar([("Draht", False), ("Linie", False), ("Qual", True), ("Aura", False)])
+        self.assertFalse(r["ok"])
+        self.assertTrue(r["validado"])
+        self.assertEqual(r["faltando"], ["Draht", "Linie", "Aura"])
+        self.assertIn("T1 ep 1", r["motivo"])  # o motivo diz o que a biblioteca cobre
+        self.assertIn("Draht", chat.call_args.args[0])
+
+    def test_um_item_faltando_de_cinco_passa(self):
+        r, _ = self._rodar([("a", True), ("b", True), ("c", True), ("d", True), ("Time Z", False)])
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["faltando"], ["Time Z"])
+
+    def test_sem_exigencias_especificas_passa(self):
+        self.assertTrue(self._rodar([])[0]["ok"])
+
+    def test_na_duvida_nao_barra(self):
+        texto = __import__("json").dumps({"exigidos": [{"nome": "x"}, {"nome": "y", "nos_clipes": None}]})
+        with patch.object(relevancia.settings, "load", return_value={}), \
+                patch.object(relevancia, "_cobertura", return_value=COBERTURA), \
+                patch.object(relevancia.llm_local, "chat", return_value=llm_local.Resposta(texto, "q")):
+            self.assertTrue(relevancia.tema_ilustravel("a", "t")["ok"])
+
+    def test_anime_sem_clipes_nao_chama_o_juiz(self):
+        r, chat = self._rodar([("x", False)], cobertura=None)
+        self.assertTrue(r["ok"])
+        self.assertFalse(r["validado"])
+        chat.assert_not_called()
+
+    def test_juiz_fora_nao_barra_nem_valida(self):
+        with patch.object(relevancia.settings, "load", return_value={}), \
+                patch.object(relevancia, "_cobertura", return_value=COBERTURA), \
+                patch.object(relevancia.llm_local, "chat", side_effect=llm_local.Indisponivel("fora")):
+            r = relevancia.tema_ilustravel("a", "t")
+        self.assertTrue(r["ok"])
+        self.assertFalse(r["validado"])
+
+    def test_desligado_nao_valida(self):
+        r, chat = self._rodar([("x", False)], config={"validar_tema": False})
+        self.assertTrue(r["ok"])
+        chat.assert_not_called()
+
+
+class PortaoDeProducaoTest(unittest.TestCase):
+    barrado = {"ok": False, "validado": True, "motivo": "os clipes não mostram: Aura", "exigidos": 3,
+               "faltando": ["Aura"]}
+
+    def test_tema_barrado_nao_gasta_roteiro_nem_narracao(self):
+        item = {"id": 1, "tema": "t", "anime": "Frieren", "gancho": "", "extra": {}}
+        with patch.object(producer.relevancia, "tema_ilustravel", return_value=self.barrado), \
+                patch.object(producer.llm, "generate_script") as roteiro, \
+                patch.object(producer.tm, "start") as narrar:
+            with self.assertRaises(producer.TemaBarrado) as ctx:
+                producer.produce(item)
+        self.assertIn("Aura", str(ctx.exception))
+        roteiro.assert_not_called()
+        narrar.assert_not_called()
+
+    def test_veredito_ja_guardado_nao_refaz_a_conta(self):
+        item = {"id": 1, "tema": "t", "anime": "a", "extra": {"tema_validado": {"ok": True, "validado": True}}}
+        with patch.object(producer.relevancia, "tema_ilustravel") as juiz:
+            self.assertTrue(producer._validar_tema(item)["ok"])
+        juiz.assert_not_called()
+
+    def test_veredito_nao_validado_e_refeito(self):
+        item = {"id": 1, "tema": "t", "anime": "a", "extra": {"tema_validado": {"ok": True, "validado": False}}}
+        with patch.object(producer.relevancia, "tema_ilustravel", return_value=self.barrado) as juiz:
+            with self.assertRaises(producer.TemaBarrado):
+                producer._validar_tema(item)
+        juiz.assert_called_once()
+
+    def test_worker_devolve_para_ideia_com_o_motivo_sem_repetir_tentativa(self):
+        item = {"id": 5, "tema": "t", "tentativas": 1, "anime": "a", "extra": {}}
+        with patch.object(worker.db, "claim_next", return_value=item), \
+                patch.object(worker.db, "update") as atualizar, \
+                patch.object(worker.explicativo, "is_explicativo", return_value=False), \
+                patch.object(worker.longform, "is_long", return_value=False), \
+                patch.object(worker.producer, "produce", side_effect=producer.TemaBarrado("não mostram Aura")):
+            self.assertTrue(worker.produce_next())
+        kw = atualizar.call_args.kwargs
+        self.assertEqual(kw["status"], db.STATUS_IDEIA)
+        self.assertIn("Barrado antes de produzir", kw["erro"])
+        self.assertIn("Aura", kw["erro"])
+
+
+class PautaIlustravelTest(unittest.TestCase):
+    ideias = [{"tema": f"t{k}", "anime": "Frieren"} for k in range(4)]
+
+    def _veredito(self, barrados):
+        def juiz(anime, tema, gancho=""):
+            return {"ok": tema not in barrados, "validado": True, "motivo": "m", "faltando": [], "exigidos": 1}
+        return patch.object(autopilot.relevancia, "tema_ilustravel", side_effect=juiz)
+
+    def test_tema_barrado_cede_o_lugar_ao_seguinte_e_os_aprovados_levam_o_veredito(self):
+        with self._veredito({"t0"}) as juiz:
+            saida = autopilot._so_ilustraveis(list(self.ideias), queue=2)
+        self.assertEqual([i["tema"] for i in saida], ["t1", "t2", "t3"])
+        self.assertTrue(saida[0]["tema_validado"]["ok"])
+        self.assertNotIn("tema_validado", saida[2])  # t3 só será validada na produção
+        self.assertEqual(juiz.call_count, 3)  # t0, t1, t2: não gasta o juiz na que não vai para a fila
+
+    def test_sem_fila_nao_valida_nada(self):
+        with self._veredito(set()) as juiz:
+            self.assertEqual(autopilot._so_ilustraveis(list(self.ideias), queue=0), self.ideias)
+        juiz.assert_not_called()
+
+    def test_tudo_barrado_nao_poe_nada_na_fila(self):
+        with self._veredito({"t0", "t1", "t2", "t3"}):
+            self.assertEqual(autopilot._so_ilustraveis(list(self.ideias), queue=2), [])
 
 
 class JuizTest(unittest.TestCase):

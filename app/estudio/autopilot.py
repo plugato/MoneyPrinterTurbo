@@ -11,7 +11,7 @@ from datetime import datetime
 
 from loguru import logger
 
-from app.estudio import db, publisher, settings
+from app.estudio import db, publisher, relevancia, settings
 from app.services import episodes, topic_ideas, trechos_short
 
 def load() -> dict:
@@ -50,13 +50,41 @@ def make_pauta(count: int, focus: str = "", anime: str = "", queue: int = 0, lon
             if com:  # o LLM às vezes foge da lista: ideia sem clipes não entra
                 ideas = com
         ideas = _variar(ideas, animes, queue)
+    if not longo:
+        ideas = _so_ilustraveis(ideas, queue)
     ids = db.add_ideas(ideas)
+    for vid, idea in zip(ids, ideas):
+        if idea.get("tema_validado"):
+            db.update(vid, extra={"tema_validado": idea["tema_validado"]})
     if longo:
         for vid in ids:
             db.update(vid, extra={"tipo": "longo"})
     for vid in ids[:queue]:
         db.update(vid, status=db.STATUS_FILA)
     return ids
+
+
+def _so_ilustraveis(ideas: list[dict], queue: int) -> list[dict]:
+    """Tira da pauta o tema que exige mostrar o que os clipes não têm (relevancia.tema_ilustravel).
+
+    Só as `queue` primeiras ideias (as que vão para a fila) são validadas aqui, e a barrada cede o lugar
+    à seguinte: a conta é de um LLM local, então não vale gastá-la nas que só ficam guardadas; essas
+    passam pela mesma barreira quando forem produzidas (producer.produce)."""
+    if queue <= 0:
+        return ideas
+    boas, resto = [], []
+    for idea in ideas:
+        if len(boas) >= queue:
+            resto.append(idea)
+            continue
+        veredito = relevancia.tema_ilustravel(idea.get("anime") or "", idea["tema"], idea.get("gancho") or "")
+        if veredito["ok"]:
+            boas.append({**idea, "tema_validado": veredito})
+        else:
+            logger.info(f"estudio: tema fora da pauta ({veredito['motivo'][:200]}): {idea['tema'][:100]}")
+    if not boas and ideas:
+        logger.warning("estudio: nenhum tema da pauta é ilustrável pelos clipes; nada entra na fila hoje")
+    return boas + resto
 
 
 def _tem_clipes(nome: str) -> bool:

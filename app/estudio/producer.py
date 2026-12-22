@@ -299,8 +299,25 @@ def _com_shion(video_path: str) -> bool:
         return False
 
 
+class TemaBarrado(RuntimeError):
+    """O tema exige mostrar o que os clipes da biblioteca não têm: nem vale gastar roteiro e narração."""
+
+
+def _validar_tema(item: dict) -> dict:
+    """Barra o tema que os clipes não ilustram (ver relevancia.tema_ilustravel). O veredito fica em
+    extra.tema_validado: temas já validados na pauta, ou numa tentativa anterior, não repetem a conta."""
+    anterior = (item.get("extra") or {}).get("tema_validado")
+    if isinstance(anterior, dict) and anterior.get("ok") and anterior.get("validado"):
+        return anterior
+    veredito = relevancia.tema_ilustravel(item.get("anime") or "", item["tema"], item.get("gancho") or "")
+    if not veredito["ok"]:
+        raise TemaBarrado(veredito["motivo"])
+    return veredito
+
+
 def produce(item: dict) -> dict:
     """Gera o vídeo do item. Retorna campos para gravar no banco."""
+    tema_validado = _validar_tema(item)
     task_id = f"estudio-{item['id']}-{uuid.uuid4().hex[:6]}"
     params = build_params(item)
     # Reescrita pedida pela auto-revisão: o roteirista e o Qwen4 recebem o que o revisor criticou.
@@ -351,5 +368,6 @@ def produce(item: dict) -> dict:
         "titulo": meta["titulo"],
         "descricao": meta["descricao"],
         "tags": meta["tags"],
-        "extra": {**(item.get("extra") or {}), "voz_reserva": used_backup, "equipe": equipe},
+        "extra": {**(item.get("extra") or {}), "voz_reserva": used_backup, "equipe": equipe,
+                  "tema_validado": tema_validado},
     }

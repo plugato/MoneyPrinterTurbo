@@ -44,6 +44,9 @@ def produce_next() -> bool:
             fields = producer.produce(item)
         db.update(item["id"], status=db.STATUS_REVISAO, **fields)
         logger.success(f"estudio: #{item['id']} pronto para revisão: {fields['video_path']}")
+    except producer.TemaBarrado as exc:
+        logger.warning(f"estudio: #{item['id']} barrado antes de produzir: {exc}")
+        db.update(item["id"], status=db.STATUS_IDEIA, erro=f"Barrado antes de produzir: {exc}"[:1000])
     except Exception as exc:
         logger.error(f"estudio: #{item['id']} falhou: {exc}\n{traceback.format_exc()}")
         status = db.STATUS_FILA if item["tentativas"] < MAX_TENTATIVAS else db.STATUS_ERRO
